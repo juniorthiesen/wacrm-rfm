@@ -19,6 +19,7 @@ import {
   Loader2,
   ShoppingCart,
   Link2,
+  QrCode,
 } from "lucide-react"
 
 import { createClient } from "@/lib/supabase/client"
@@ -54,6 +55,7 @@ const TEMPLATE_ORDER: TemplateSlug[] = [
   "reativacao_90_dias",
   "carrinho_abandonado_email",
   "link_magico_email",
+  "pix_pendente_email",
 ]
 
 const TEMPLATE_ICON: Record<TemplateSlug, typeof Zap> = {
@@ -65,6 +67,7 @@ const TEMPLATE_ICON: Record<TemplateSlug, typeof Zap> = {
   reativacao_90_dias: Clock,
   carrinho_abandonado_email: ShoppingCart,
   link_magico_email: Link2,
+  pix_pendente_email: QrCode,
 }
 
 export default function AutomationsPage() {

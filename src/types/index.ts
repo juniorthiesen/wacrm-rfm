@@ -424,6 +424,10 @@ export type ConditionSubject =
   // True when the contact placed a paid order after vars.enrolled_at
   // (set at enrolment by the recency cron). No operand needed.
   | 'purchased_since_enrollment'
+  // True while the order that started the run (context.order.id) is still
+  // waiting for payment AND the contact has not paid a later order. Used by the
+  // pending-Pix reminder so nobody is nagged after paying. No operand needed.
+  | 'order_unpaid'
   // A/B split: operand "N:K" is true for the K-th (0-based) of N equal groups.
   // The group is a stable hash of automation + contact, so a person always lands
   // in the same one. Chain conditions to make N variants.

@@ -336,6 +336,101 @@ describe("retry queue: what must NOT be retried", () => {
   });
 });
 
+describe("condition order_unpaid (pending-Pix reminder)", () => {
+  const PIX_AUTOMATION: Automation = { ...AUTOMATION, id: "auto-pix", trigger_type: "order_received" };
+  const pixCtx = () => ({
+    order: { id: "9001", number: "9001", platform: "woocommerce", pix_code: "000201...", total_formatted: "R$ 100,00" },
+    customer: { name: "Ana Silva", first_name: "Ana" },
+  });
+  const order = (over: Row) => ({
+    id: "o1",
+    user_id: USER,
+    contact_id: "c1",
+    platform: "woocommerce",
+    external_order_id: "9001",
+    status: "on-hold",
+    ordered_at: "2026-11-30T12:00:00Z",
+    ...over,
+  });
+
+  beforeEach(() => {
+    h.db.tables.automations = [{ ...PIX_AUTOMATION }];
+    h.db.tables.automation_steps = [
+      { id: "cond", automation_id: "auto-pix", parent_step_id: null, branch: null, position: 0, step_type: "condition", step_config: { subject: "order_unpaid" } },
+      { id: "mail", automation_id: "auto-pix", parent_step_id: "cond", branch: "yes", position: 0, step_type: "send_email", step_config: EMAIL_STEP },
+    ];
+    h.db.tables.orders = [order({})];
+    h.sendEmail.mockResolvedValue(sent);
+  });
+
+  it("sends while the order is still on hold", async () => {
+    await runAutomationForContact(PIX_AUTOMATION, "c1", pixCtx());
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("also sends for a plain 'pending' order", async () => {
+    h.db.tables.orders = [order({ status: "pending" })];
+    await runAutomationForContact(PIX_AUTOMATION, "c1", pixCtx());
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["processing", "separacao", "enviado", "completed", "cancelled", "failed"])(
+    "does not send once the order is %s",
+    async (status) => {
+      h.db.tables.orders = [order({ status })];
+      await runAutomationForContact(PIX_AUTOMATION, "c1", pixCtx());
+      expect(h.sendEmail).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not send when the customer paid a later order (e.g. by card)", async () => {
+    h.db.tables.orders = [
+      order({}),
+      order({ id: "o2", external_order_id: "9002", status: "processing", ordered_at: "2026-11-30T13:00:00Z" }),
+    ];
+    await runAutomationForContact(PIX_AUTOMATION, "c1", pixCtx());
+    expect(h.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("still sends when the only later order is also unpaid", async () => {
+    h.db.tables.orders = [
+      order({}),
+      order({ id: "o2", external_order_id: "9002", status: "on-hold", ordered_at: "2026-11-30T13:00:00Z" }),
+    ];
+    await runAutomationForContact(PIX_AUTOMATION, "c1", pixCtx());
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("still sends when the customer's paid order is older than this one", async () => {
+    h.db.tables.orders = [
+      order({}),
+      order({ id: "o0", external_order_id: "8000", status: "completed", ordered_at: "2026-10-01T00:00:00Z" }),
+    ];
+    await runAutomationForContact(PIX_AUTOMATION, "c1", pixCtx());
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a paid later order of someone else", async () => {
+    h.db.tables.orders = [
+      order({}),
+      order({ id: "o3", external_order_id: "9003", contact_id: "c2", status: "processing", ordered_at: "2026-11-30T13:00:00Z" }),
+    ];
+    await runAutomationForContact(PIX_AUTOMATION, "c1", pixCtx());
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails closed: sends nothing when the order is not in the database", async () => {
+    h.db.tables.orders = [];
+    await runAutomationForContact(PIX_AUTOMATION, "c1", pixCtx());
+    expect(h.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("fails closed: sends nothing when the run carries no order id", async () => {
+    await runAutomationForContact(PIX_AUTOMATION, "c1", { customer: { first_name: "Ana" } });
+    expect(h.sendEmail).not.toHaveBeenCalled();
+  });
+});
+
 describe("retry queue: someone who already bought", () => {
   it("ends the sequence without creating a coupon or sending anything", async () => {
     h.db.tables.orders = [{ id: "o1", user_id: USER, contact_id: "c1", status: "wc-enviado", ordered_at: "2026-11-05T00:00:00Z" }];

@@ -102,6 +102,53 @@ describe("carrinho_abandonado_email template", () => {
   });
 });
 
+describe("pix_pendente_email template", () => {
+  const template = AUTOMATION_TEMPLATES.pix_pendente_email;
+  const steps = template.steps;
+  const asValidatable = (list: typeof steps) =>
+    list.map((s) => ({ step_type: s.step_type, step_config: s.step_config as Record<string, unknown> }));
+
+  it("ships a valid trigger and valid step configs", () => {
+    expect(template.trigger_type).toBe("order_received");
+    expect(validateTriggerForActivation(template.trigger_type, template.trigger_config)).toEqual([]);
+    expect(validateStepsForActivation(asValidatable(steps))).toEqual([]);
+  });
+
+  it("waits, re-checks the order and only then sends each of the two e-mails", () => {
+    const emails = steps.filter((s) => s.step_type === "send_email");
+    expect(emails).toHaveLength(2);
+    for (const s of emails) {
+      // every e-mail sits under the 'yes' branch of an order_unpaid condition
+      expect(s.branch).toBe("yes");
+      const parent = steps[s.parent_index as number];
+      expect(parent.step_type).toBe("condition");
+      expect((parent.step_config as Record<string, unknown>).subject).toBe("order_unpaid");
+    }
+    // the first thing that happens is a wait, so nothing is sent right after the order
+    expect(steps[0].step_type).toBe("wait");
+  });
+
+  it("carries the Pix code and a link to the customer's own order page, as a marketing e-mail with unsubscribe", () => {
+    const emails = steps.filter((s) => s.step_type === "send_email");
+    for (const s of emails) {
+      const cfg = s.step_config as Record<string, unknown>;
+      expect(String(cfg.body)).toContain("{{order.pix_code}}");
+      expect(String(cfg.cta_url)).toBe(
+        "https://dly.com.br/finalizar-compra/order-received/{{order.id}}/?key={{order.key}}",
+      );
+      expect(cfg.category).toBe("marketing");
+      expect(cfg.respect_min_gap).toBe(false);
+      expect(String(cfg.campaign_key)).toMatch(/^pix_d\d$/);
+    }
+  });
+
+  it("order_unpaid needs no operand", () => {
+    expect(
+      validateStepsForActivation([{ step_type: "condition", step_config: { subject: "order_unpaid" } }]),
+    ).toEqual([]);
+  });
+});
+
 describe("validateStepsForActivation", () => {
   it("rejects empty or missing step lists", () => {
     expect(validateStepsForActivation([])).toEqual([

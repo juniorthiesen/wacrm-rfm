@@ -788,6 +788,10 @@ const PAID_ORDER_STATUSES = [
   'wc-separacao',
 ]
 
+// Orders that are still waiting for the customer to pay (a Pix not paid yet is
+// "on-hold" or "pending"; the REST sync may add the WooCommerce "wc-" prefix).
+const UNPAID_ORDER_STATUSES = ['pending', 'on-hold', 'wc-pending', 'wc-on-hold']
+
 async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): Promise<boolean> {
   const db = supabaseAdmin()
   switch (cfg.subject) {
@@ -828,6 +832,30 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
         .gt('ordered_at', since)
         .in('status', PAID_ORDER_STATUSES)
       return (count ?? 0) > 0
+    }
+    case 'order_unpaid': {
+      // True while the order that started this run is still waiting for payment
+      // AND the contact has not paid another order placed after it (people who
+      // leave a Pix open often come back and buy again, or pay by card). Fails
+      // closed: if the order cannot be found, nothing is sent.
+      const externalId = String(args.context.order?.id ?? '')
+      if (!args.contactId || !externalId) return false
+      const { data: order } = await db
+        .from('orders')
+        .select('status, ordered_at')
+        .eq('user_id', args.automation.user_id)
+        .eq('platform', String(args.context.order?.platform ?? 'woocommerce'))
+        .eq('external_order_id', externalId)
+        .maybeSingle()
+      if (!order || !UNPAID_ORDER_STATUSES.includes(String(order.status))) return false
+      const { count } = await db
+        .from('orders')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', args.automation.user_id)
+        .eq('contact_id', args.contactId)
+        .gt('ordered_at', order.ordered_at)
+        .in('status', PAID_ORDER_STATUSES)
+      return (count ?? 0) === 0
     }
     case 'ab_bucket': {
       // Stable A/B split: operand "N:K" → true for group K of N (see ab-bucket.ts).

@@ -75,6 +75,13 @@ describe("renderEmailLayout", () => {
     expect(html).not.toContain("javascript:");
   });
 
+  it("lets a long unbroken text (a Pix code) wrap instead of overflowing the column", () => {
+    const pix = "00020126580014br.gov.bcb.pix0136" + "a".repeat(120);
+    const { html } = renderEmailLayout({ heading: "Pix", paragraphs: [pix] }, {});
+    expect(html).toContain(pix);
+    expect(html).toContain("overflow-wrap:anywhere");
+  });
+
   it("renders items with a total and omits optional blocks cleanly", () => {
     const { html, text } = renderEmailLayout(
       {
