@@ -1318,10 +1318,11 @@ function StepEditor({
               <option value="message_content">{t("automations.builder.messageContentOption")}</option>
               <option value="time_of_day">{t("automations.builder.timeOfDayOption")}</option>
               <option value="purchased_since_enrollment">{t("automations.builder.purchasedSinceEnrollmentOption")}</option>
+              <option value="order_unpaid">{t("automations.builder.orderUnpaidOption")}</option>
               <option value="ab_bucket">{t("automations.builder.abBucketOption")}</option>
             </select>
           </FieldBlock>
-          {cfg.subject !== "purchased_since_enrollment" && (
+          {cfg.subject !== "purchased_since_enrollment" && cfg.subject !== "order_unpaid" && (
           <FieldBlock label={t("automations.builder.operandLabel")}>
             <Input
               placeholder={

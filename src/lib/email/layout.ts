@@ -104,7 +104,7 @@ export function renderVars(template: string, vars: Record<string, string | null 
 }
 
 function paragraphHtml(text: string): string {
-  return `<p style="margin:0 0 16px;${FONT}color:#444444;font-size:15px;line-height:1.6;text-align:center;">${escapeHtml(text).replace(/\n/g, "<br />")}</p>`;
+  return `<p style="margin:0 0 16px;${FONT}color:#444444;font-size:15px;line-height:1.6;text-align:center;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(text).replace(/\n/g, "<br />")}</p>`;
 }
 
 function itemsHtml(items: LayoutItem[], total: string | undefined, ink: string): string {

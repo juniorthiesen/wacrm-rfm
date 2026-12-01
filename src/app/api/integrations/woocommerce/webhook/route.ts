@@ -706,8 +706,16 @@ export async function POST(request: Request) {
             contactId: contactId ?? null,
             context: {
               order: {
+                // id + key build the customer's own order page (Pix QR code and
+                // copy-and-paste code); the pending-Pix reminder links to it.
+                id: externalOrderId,
+                key: typeof payload.order_key === "string" ? payload.order_key : "",
                 number: orderNumber,
                 total: totalAmount,
+                total_formatted: new Intl.NumberFormat("pt-BR", {
+                  style: "currency",
+                  currency,
+                }).format(totalAmount),
                 currency,
                 status,
                 tracking_code: trackingCode,

@@ -14,9 +14,14 @@ export type TemplateSlug =
   | 'reativacao_90_dias'
   | 'carrinho_abandonado_email'
   | 'link_magico_email'
+  | 'pix_pendente_email'
 
 /** Slugs defined below the generic ones (tenant-specific copy, DLY). */
-type DlyTemplateSlug = 'reativacao_90_dias' | 'carrinho_abandonado_email' | 'link_magico_email'
+type DlyTemplateSlug =
+  | 'reativacao_90_dias'
+  | 'carrinho_abandonado_email'
+  | 'link_magico_email'
+  | 'pix_pendente_email'
 
 export interface TemplateStepSeed {
   step_type: AutomationStepType
@@ -440,11 +445,92 @@ const LINK_MAGICO_EMAIL: AutomationTemplateDefinition = {
   ],
 }
 
+/**
+ * Reminds whoever generated a Pix and did not pay it. The WooCommerce webhook fires
+ * `order_received` only for orders that already carry a Pix code, so card and
+ * boleto orders never enter. The WhatsApp automation "WooCommerce - Pedido Recebido"
+ * sends the code once, right away; this one is the follow-up it does not have.
+ *
+ * Timing (PagHiper Pix is valid for 2 days, `days_due_date=2`): first e-mail ~3 h
+ * after the order, second ~24 h after it, so the code in both is still valid.
+ * `order_unpaid` re-checks before each send: it ends the sequence when the order was
+ * paid, cancelled, or the person paid another order meanwhile.
+ *
+ * Both e-mails opt out of the per-address marketing gap (respect_min_gap: false):
+ * the customer started this by placing the order. The daily cap, the suppression
+ * list and the unsubscribe link still apply.
+ *
+ * TENANT-SPECIFIC (move to tenant config when this becomes a product): copy and the
+ * store's order-page URL.
+ */
+const PIX_PENDENTE_EMAIL: AutomationTemplateDefinition = {
+  slug: 'pix_pendente_email',
+  name: 'Pix pendente (e-mail, 2 lembretes)',
+  description:
+    'Lembra quem gerou o Pix e não pagou: um e-mail cerca de 3 h depois e outro com 24 h, com o código Pix Copia e Cola e o link da página do pedido. Para quando o pedido é pago, cancelado ou a pessoa paga outro pedido.',
+  trigger_type: 'order_received',
+  trigger_config: {},
+  steps: [
+    // 0 — give the customer time to pay on their own
+    { step_type: 'wait', step_config: { amount: 3, unit: 'hours' } },
+    // 1 — still unpaid? yes: continue below. no: ends.
+    { step_type: 'condition', step_config: { subject: 'order_unpaid' } },
+    // 2 — e-mail 1 (~3 h)
+    {
+      step_type: 'send_email',
+      parent_index: 1,
+      branch: 'yes',
+      step_config: {
+        subject: '{{customer.first_name|Oi}}, seu Pix está esperando',
+        preheader: 'É só copiar o código e pagar pelo app do seu banco.',
+        heading: 'Seu pedido está esperando o Pix',
+        body:
+          'Oi, {{customer.first_name|linda}}.\n\nO pedido nº {{order.number}} ({{order.total_formatted}}) ainda está aguardando o pagamento do Pix.\n\nPara pagar, abra o app do seu banco, escolha Pix Copia e Cola e cole este código:\n\n{{order.pix_code}}\n\nAssim que o Pix cair, a gente já separa o seu pedido.',
+        cta_label: 'Ver QR Code e pagar',
+        cta_url: 'https://dly.com.br/finalizar-compra/order-received/{{order.id}}/?key={{order.key}}',
+        benefit: 'Se você já pagou, pode ignorar este e-mail.',
+        category: 'marketing',
+        respect_min_gap: false,
+        campaign_key: 'pix_d0',
+      },
+    },
+    // 3 — wait until ~24 h after the order
+    { step_type: 'wait', parent_index: 1, branch: 'yes', step_config: { amount: 21, unit: 'hours' } },
+    // 4 — still unpaid?
+    {
+      step_type: 'condition',
+      parent_index: 1,
+      branch: 'yes',
+      step_config: { subject: 'order_unpaid' },
+    },
+    // 5 — e-mail 2 (~24 h)
+    {
+      step_type: 'send_email',
+      parent_index: 4,
+      branch: 'yes',
+      step_config: {
+        subject: '{{customer.first_name|Oi}}, seu Pix ainda está válido',
+        preheader: 'Se teve alguma dificuldade para pagar, responda este e-mail.',
+        heading: 'Seu pedido ainda espera o pagamento',
+        body:
+          'Oi, {{customer.first_name|linda}}.\n\nO Pix do pedido nº {{order.number}} ({{order.total_formatted}}) ainda não foi pago, mas o código continua válido:\n\n{{order.pix_code}}\n\nSe teve alguma dificuldade com o código ou com o app do banco, é só responder este e-mail que a gente te ajuda.',
+        cta_label: 'Pagar meu pedido',
+        cta_url: 'https://dly.com.br/finalizar-compra/order-received/{{order.id}}/?key={{order.key}}',
+        benefit: 'Se você já pagou, pode ignorar este e-mail.',
+        category: 'marketing',
+        respect_min_gap: false,
+        campaign_key: 'pix_d1',
+      },
+    },
+  ],
+}
+
 export const AUTOMATION_TEMPLATES: Record<TemplateSlug, AutomationTemplateDefinition> = {
   ...BASE_TEMPLATES,
   reativacao_90_dias: REATIVACAO_90_DIAS,
   carrinho_abandonado_email: CARRINHO_ABANDONADO_EMAIL,
   link_magico_email: LINK_MAGICO_EMAIL,
+  pix_pendente_email: PIX_PENDENTE_EMAIL,
 }
 
 export function getTemplate(slug: string): AutomationTemplateDefinition | null {

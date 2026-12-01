@@ -651,6 +651,10 @@ export const translations = {
         link_magico_email: {
           name: "Magic login link (e-mail)",
           description: "E-mails the passwordless login link requested at checkout. Transactional. Before turning it on, make sure WordPress does not send the same e-mail."
+        },
+        pix_pendente_email: {
+          name: "Pending Pix (e-mail, 2 reminders)",
+          description: "Reminds people who generated a Pix and did not pay: an e-mail about 3 h later and another at 24 h, with the Pix copy-and-paste code and the order page link. Stops when the order is paid, cancelled or the person pays another order."
         }
       },
       trigger: "Trigger",
@@ -704,6 +708,7 @@ export const translations = {
         couponMinLabel: "Minimum cart (R$)",
         couponValidDaysLabel: "Valid for (days)",
         purchasedSinceEnrollmentOption: "Bought since entering the sequence",
+        orderUnpaidOption: "Order is still unpaid",
         abBucketOption: "A/B test group",
         abBucketPlaceholder: "3:0",
         abBucketHelp: "Format N:K — group K (starting at 0) out of N equal groups. Each person always lands in the same group. Chain conditions to test more than two versions.",
@@ -2102,6 +2107,10 @@ export const translations = {
         link_magico_email: {
           name: "Link mágico de acesso (e-mail)",
           description: "Envia por e-mail o link de acesso sem senha pedido no checkout. Transacional. Antes de ativar, confirme que o WordPress não envia o mesmo e-mail."
+        },
+        pix_pendente_email: {
+          name: "Pix pendente (e-mail, 2 lembretes)",
+          description: "Lembra quem gerou o Pix e não pagou: um e-mail cerca de 3 h depois e outro com 24 h, com o código Pix Copia e Cola e o link da página do pedido. Para quando o pedido é pago, cancelado ou a pessoa paga outro pedido."
         }
       },
       trigger: "Gatilho",
@@ -2155,6 +2164,7 @@ export const translations = {
         couponMinLabel: "Carrinho mínimo (R$)",
         couponValidDaysLabel: "Validade (dias)",
         purchasedSinceEnrollmentOption: "Comprou desde que entrou na sequência",
+        orderUnpaidOption: "Pedido ainda não foi pago",
         abBucketOption: "Grupo do teste A/B",
         abBucketPlaceholder: "3:0",
         abBucketHelp: "Formato N:K — grupo K (começando em 0) de N grupos iguais. A mesma pessoa cai sempre no mesmo grupo. Encadeie condições para testar mais de duas versões.",
