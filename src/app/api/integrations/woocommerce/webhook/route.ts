@@ -6,6 +6,12 @@ import { runAutomationsForTrigger } from "@/lib/automations/engine";
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from "@/lib/rate-limit";
 import { ingestOrder } from "@/lib/commerce/order-ingestion";
 import { normalizePhone } from "@/lib/integrations/phone-normalization";
+import {
+  extractPixData,
+  findMetaValue,
+  TRACKING_META_KEYS,
+  type WooMetaItem,
+} from "@/lib/commerce/woo-meta";
 import type { AutomationTriggerType } from "@/types";
 
 // Map the WooCommerce order status to our automation trigger type.
@@ -45,62 +51,6 @@ function statusToTrigger(status: string): AutomationTriggerType | null {
     default:
       return null;
   }
-}
-
-// Common meta_data keys used by Brazilian PIX gateways. Each plugin
-// stores the copy-paste payload under a different key, so we probe
-// them in priority order and return the first non-empty value.
-//
-// Sources observed in the wild:
-//   - pix_copiar_colar              — generic / theme-installed
-//   - _dados_cielo_api_pix_qrcode   — Cielo official plugin
-//   - _pix_copy_and_paste           — Loja5 theme
-//   - woo_pix_code                  — Pix for WooCommerce free plugin
-//   - efi_pix_copy_and_paste        — Efí (formerly Gerencianet)
-const PIX_META_KEYS = [
-  "pix_copiar_colar",
-  "_dados_cielo_api_pix_qrcode",
-  "_pix_copy_and_paste",
-  "woo_pix_code",
-  "efi_pix_copy_and_paste",
-] as const;
-
-// Tracking code keys vary by carrier plugin. Order matters — the more
-// specific keys are checked first so a generic `_tracking_code` won't
-// mask a Correios-specific value.
-const TRACKING_META_KEYS = [
-  "_tracking_code",
-  "tracking_code",
-  "correios_tracking",
-  "_tracking_number",
-  "tracking_number",
-] as const;
-
-interface WooMetaItem {
-  key?: string;
-  value?: unknown;
-}
-
-/**
- * Walk an array of WooCommerce meta_data entries and return the first
- * non-empty value whose key matches one of `candidateKeys`. WC meta
- * values can be strings, numbers, arrays, or serialised objects; we
- * coerce to string and skip blanks.
- */
-function findMetaValue(
-  metaData: WooMetaItem[] | undefined,
-  candidateKeys: readonly string[]
-): string | null {
-  if (!Array.isArray(metaData)) return null;
-  const lookup = new Set(candidateKeys);
-  for (const entry of metaData) {
-    if (!entry?.key || !lookup.has(entry.key)) continue;
-    const v = entry.value;
-    if (v == null) continue;
-    const s = typeof v === "string" ? v : String(v);
-    if (s.trim().length > 0) return s;
-  }
-  return null;
 }
 
 interface WooLineItem {
@@ -275,7 +225,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Failed to save order" }, { status: 500 });
     }
 
-    const { contactId, statusChanged } = ingestResult;
+    const { contactId, statusChanged, previousStatus } = ingestResult;
     const normalizedPhone = normalizePhone(rawPhone);
 
     // 6. Trigger RFM Engine recalculation in the background
@@ -292,7 +242,20 @@ export async function POST(request: Request) {
     // and a detached promise would never finish.
     if (statusChanged) {
       const triggerType = statusToTrigger(status);
-      if (triggerType) {
+      const pix = extractPixData(payload.meta_data as WooMetaItem[]);
+      // `pending` and `on-hold` both map to `order_received`. PIX gateways
+      // (e.g. PagHiper) create the order as `pending` and only write the
+      // PIX code when they move it to `on-hold`. Skip that first,
+      // code-less `pending` so the customer gets one message with the
+      // code instead of an empty one, and don't re-fire on-hold → pending.
+      const pixNotReadyYet =
+        triggerType === "order_received" &&
+        status === "pending" &&
+        !pix.code &&
+        /pix/i.test(String(payload.payment_method ?? ""));
+      const alreadyNotified =
+        triggerType === "order_received" && previousStatus === "on-hold";
+      if (triggerType && !pixNotReadyYet && !alreadyNotified) {
         const firstName =
           payload.billing?.first_name || payload.shipping?.first_name || "";
         const lastName =
@@ -308,9 +271,6 @@ export async function POST(request: Request) {
           findMetaValue(payload.meta_data as WooMetaItem[], TRACKING_META_KEYS) ||
           "";
 
-        const pixCode =
-          findMetaValue(payload.meta_data as WooMetaItem[], PIX_META_KEYS) || "";
-
         const itemsList = buildItemsList(payload.line_items as WooLineItem[]);
 
         try {
@@ -320,12 +280,18 @@ export async function POST(request: Request) {
             contactId: contactId ?? null,
             context: {
               order: {
+                // External (WooCommerce) id — lets the `order_status`
+                // condition re-read the order's current status after a
+                // Wait step.
+                id: externalOrderId,
                 number: orderNumber,
                 total: totalAmount,
                 currency,
                 status,
                 tracking_code: trackingCode,
-                pix_code: pixCode,
+                pix_code: pix.code,
+                pix_url: pix.url,
+                pix_due_date: pix.due_date,
                 items_list: itemsList,
                 platform: "woocommerce",
               },

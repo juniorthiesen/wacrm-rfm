@@ -1244,6 +1244,7 @@ function StepEditor({
               <option value="contact_field">{t("automations.builder.contactFieldOption")}</option>
               <option value="message_content">{t("automations.builder.messageContentOption")}</option>
               <option value="time_of_day">{t("automations.builder.timeOfDayOption")}</option>
+              <option value="order_status">{t("automations.builder.orderStatusOption")}</option>
             </select>
           </FieldBlock>
           <FieldBlock label={t("automations.builder.operandLabel")}>
@@ -1251,6 +1252,8 @@ function StepEditor({
               placeholder={
                 cfg.subject === "time_of_day"
                   ? t("automations.builder.timeRangePlaceholder")
+                  : cfg.subject === "order_status"
+                  ? t("automations.builder.orderStatusPlaceholder")
                   : cfg.subject === "contact_field"
                   ? t("automations.builder.contactFieldsPlaceholder")
                   : cfg.subject === "tag_presence"

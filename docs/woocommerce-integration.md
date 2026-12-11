@@ -146,7 +146,10 @@ ordem, com qualquer placeholder posicional):
 | `{{order.currency}}` | `payload.currency` (default `BRL`) |
 | `{{order.status}}` | status novo, igual ao trigger |
 | `{{order.tracking_code}}` | `shipment_tracking[0].tracking_number` ou meta keys `_tracking_code`, `tracking_code`, `correios_tracking`, `_tracking_number`, `tracking_number` |
-| `{{order.pix_code}}` | meta keys (na ordem): `pix_copiar_colar`, `_dados_cielo_api_pix_qrcode`, `_pix_copy_and_paste`, `woo_pix_code`, `efi_pix_copy_and_paste` — cobre Cielo, Loja5, Efí e plugins genéricos |
+| `{{order.pix_code}}` | meta keys (na ordem): `pix_copiar_colar`, `_dados_cielo_api_pix_qrcode`, `_pix_copy_and_paste`, `woo_pix_code`, `efi_pix_copy_and_paste`; depois `wc_paghiper_data.emv` (PagHiper) — cobre Cielo, Loja5, Efí, PagHiper e plugins genéricos |
+| `{{order.pix_url}}` | `wc_paghiper_data.pix_url` — página de pagamento com QR code (PagHiper) |
+| `{{order.pix_due_date}}` | vencimento do PIX em `dd/mm` (`wc_paghiper_data.current_transaction_due_date`) |
+| `{{order.id}}` | id do pedido no WooCommerce (usado pela condição "Status do pedido") |
 | `{{order.items_list}}` | Lista bullet-point de `line_items` (max 10 itens, depois trunca com "... e mais N item(s)") |
 | `{{order.platform}}` | sempre `woocommerce` |
 
@@ -190,6 +193,41 @@ Pra reproduzir o fluxo do antigo UAZAPI (1 mensagem com texto explicativo
 
 Próxima vez que um pedido cair em `pending`/`on-hold` com código PIX
 no meta, o cliente recebe os 2 textos em sequência.
+
+> **Disparo único:** quando o gateway cria o pedido como `pending` sem
+> código e só grava o PIX ao passar para `on-hold` (caso do PagHiper), o
+> `pending` sem código é ignorado e a mensagem sai no `on-hold`, já com o
+> código. `on-hold → pending` também não dispara de novo.
+
+## Exemplo: PIX recovery com lembretes (só para quem não pagou)
+
+O PIX do PagHiper vale ~2 dias. Uma mensagem só na hora perde quem gerou o
+PIX e esqueceu. A condição **Status do pedido (atual)** relê o status no
+banco (o webhook `Order updated` mantém a tabela `orders` em dia), então o
+lembrete não chega para quem já pagou.
+
+Templates (categoria Utility, conteúdo de status do pedido, sem promoção):
+
+- `pedido_pix_lembrete` (nome, número, link): "Oi {{1}}, seu pedido
+  #{{2}} está reservado aguardando o PIX. Pague pelo link: {{3}}"
+- `pedido_pix_vence` (nome, número, vencimento, link): "{{1}}, o PIX do
+  pedido #{{2}} vence em {{3}}. Depois disso o pedido é cancelado: {{4}}"
+
+Automação "PIX Recovery" (trigger **Pedido Recebido**):
+
+1. Enviar Modelo `pedido_pix_intro` + Aguardar 2s + `pedido_pix_codigo` (como acima)
+2. **Aguardar** 1 hora
+3. **Condição** → Status do pedido (atual) = `pending,on-hold`
+   - Sim → Enviar Modelo `pedido_pix_lembrete`
+     (`{{customer.first_name}}`, `{{order.number}}`, `{{order.pix_url}}`)
+   - Sim → **Aguardar** 20 horas
+   - Sim → **Condição** → Status do pedido (atual) = `pending,on-hold`
+     - Sim → Enviar Modelo `pedido_pix_vence`
+       (`{{customer.first_name}}`, `{{order.number}}`, `{{order.pix_due_date}}`, `{{order.pix_url}}`)
+
+Requer o cron de Wait (`/api/automations/cron` + `AUTOMATION_CRON_SECRET`).
+Execuções que já estavam paradas num Aguardar antes desta versão não têm
+`order.id` no contexto; a condição cai para o número do pedido.
 
 ## Exemplo: confirmação de pagamento com lista de itens
 

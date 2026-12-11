@@ -37,6 +37,8 @@ export interface AutomationContext {
    * in send_template step variables.
    */
   order?: {
+    /** External platform order id (WooCommerce `id`). */
+    id?: string
     number?: string
     total?: number | string
     currency?: string
@@ -541,6 +543,17 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
       const text = (args.context.message_text ?? '').toString()
       return text.toLowerCase().includes((cfg.value ?? '').toLowerCase())
     }
+    case 'order_status': {
+      // operand: comma-separated WooCommerce statuses, e.g. "pending,on-hold".
+      // Re-reads the order's CURRENT status (the webhook keeps `orders` in
+      // sync), so a Wait → condition pair can stop a PIX reminder for
+      // customers who already paid. The trigger context is a snapshot and
+      // would still say "on-hold".
+      const wanted = parseStatusList(cfg.operand)
+      if (wanted.length === 0) return false
+      const current = await currentOrderStatus(args)
+      return current != null && wanted.includes(current.toLowerCase())
+    }
     case 'time_of_day': {
       // operand form "HH:mm-HH:mm" — true if now is within that window
       // (supports over-midnight ranges like "18:00-09:00").
@@ -559,6 +572,32 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
     default:
       return false
   }
+}
+
+export function parseStatusList(operand: string | undefined): string[] {
+  return (operand ?? '')
+    .split(',')
+    .map((x) => x.trim().toLowerCase())
+    .filter(Boolean)
+}
+
+async function currentOrderStatus(args: ExecuteArgs): Promise<string | null> {
+  const order = args.context.order
+  if (!order) return null
+  const externalId = order.id != null ? String(order.id) : ''
+  const number = order.number != null ? String(order.number) : ''
+  if (!externalId && !number) return null
+  let q = supabaseAdmin()
+    .from('orders')
+    .select('status')
+    .eq('user_id', args.automation.user_id)
+    .eq('platform', String(order.platform ?? 'woocommerce'))
+  // Runs parked before `order.id` was added to the context only carry the
+  // order number.
+  q = externalId ? q.eq('external_order_id', externalId) : q.eq('order_number', number)
+  const { data, error } = await q.limit(1).maybeSingle()
+  if (error) throw new Error(`order lookup failed: ${error.message}`)
+  return (data?.status as string | undefined) ?? null
 }
 
 function waitMs(cfg: WaitStepConfig): number {
