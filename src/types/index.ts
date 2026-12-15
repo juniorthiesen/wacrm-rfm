@@ -427,7 +427,10 @@ export type ConditionSubject =
   // A/B split: operand "N:K" is true for the K-th (0-based) of N equal groups.
   // The group is a stable hash of automation + contact, so a person always lands
   // in the same one. Chain conditions to make N variants.
-  | 'ab_bucket';
+  | 'ab_bucket'
+  // True while the order in the run's context is still unpaid (pending /
+  // on-hold). Use behind a Wait on order_received to remind about Pix.
+  | 'order_awaiting_payment';
 
 export interface ConditionStepConfig {
   subject: ConditionSubject;

@@ -350,6 +350,7 @@ describe("régua pieces: trigger, coupon step and purchase condition", () => {
 
   it("does not require an operand for purchased_since_enrollment", () => {
     expect(step("condition", { subject: "purchased_since_enrollment" })).toEqual([]);
+    expect(step("condition", { subject: "order_awaiting_payment" })).toEqual([]);
     expect(step("condition", { subject: "tag_presence" }).map((i) => i.message)).toEqual([
       "condition operand is required",
     ]);
