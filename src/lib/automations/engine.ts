@@ -23,6 +23,7 @@ import { sendEmail } from '@/lib/email/send'
 import { buildStepEmail } from '@/lib/email/step'
 import { supabaseEmailStore } from '@/lib/email/store'
 import { RetryStep, planRetry } from './retry'
+import { isAwaitingPaymentStatus } from './order-status'
 import { inAbBucket } from './ab-bucket'
 
 // ------------------------------------------------------------
@@ -73,6 +74,8 @@ export interface AutomationContext {
    * in send_template step variables.
    */
   order?: {
+    /** Platform order id (WooCommerce `id`), used to re-read the live status. */
+    id?: string
     number?: string
     total?: number | string
     currency?: string
@@ -828,6 +831,24 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
         .gt('ordered_at', since)
         .in('status', PAID_ORDER_STATUSES)
       return (count ?? 0) > 0
+    }
+    case 'order_awaiting_payment': {
+      // True while the order that started this run is still unpaid (Pix /
+      // boleto in pending or on-hold). Reads the status kept current by the
+      // WooCommerce order.updated webhook, so a reminder parked behind a Wait
+      // is skipped once the customer pays or the order is cancelled.
+      const order = args.context.order
+      const externalId = String(order?.id ?? '').trim()
+      const number = String(order?.number ?? '').trim()
+      if (!externalId && !number) return false
+      let query = db
+        .from('orders')
+        .select('status')
+        .eq('user_id', args.automation.user_id)
+      query = externalId ? query.eq('external_order_id', externalId) : query.eq('order_number', number)
+      if (order?.platform) query = query.eq('platform', String(order.platform))
+      const { data } = await query.limit(1).maybeSingle()
+      return isAwaitingPaymentStatus((data as { status?: string } | null)?.status)
     }
     case 'ab_bucket': {
       // Stable A/B split: operand "N:K" → true for group K of N (see ab-bucket.ts).

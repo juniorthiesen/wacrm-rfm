@@ -1319,9 +1319,13 @@ function StepEditor({
               <option value="time_of_day">{t("automations.builder.timeOfDayOption")}</option>
               <option value="purchased_since_enrollment">{t("automations.builder.purchasedSinceEnrollmentOption")}</option>
               <option value="ab_bucket">{t("automations.builder.abBucketOption")}</option>
+              <option value="order_awaiting_payment">{t("automations.builder.orderAwaitingPaymentOption")}</option>
             </select>
           </FieldBlock>
-          {cfg.subject !== "purchased_since_enrollment" && (
+          {cfg.subject === "order_awaiting_payment" && (
+            <p className="text-xs text-slate-400">{t("automations.builder.orderAwaitingPaymentHelp")}</p>
+          )}
+          {cfg.subject !== "purchased_since_enrollment" && cfg.subject !== "order_awaiting_payment" && (
           <FieldBlock label={t("automations.builder.operandLabel")}>
             <Input
               placeholder={

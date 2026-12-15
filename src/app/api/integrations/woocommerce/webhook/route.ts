@@ -706,6 +706,7 @@ export async function POST(request: Request) {
             contactId: contactId ?? null,
             context: {
               order: {
+                id: externalOrderId,
                 number: orderNumber,
                 total: totalAmount,
                 currency,

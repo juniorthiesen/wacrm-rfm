@@ -113,8 +113,10 @@ function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): v
       if (!nonEmpty(c.subject)) {
         issues.push({ path: `${path}.subject`, message: 'condition subject is required' })
       }
-      // purchased_since_enrollment reads vars.enrolled_at: it has no operand.
-      if (c.subject !== 'purchased_since_enrollment' && !nonEmpty(c.operand)) {
+      // purchased_since_enrollment reads vars.enrolled_at and
+      // order_awaiting_payment reads the run's order: neither has an operand.
+      const noOperand = c.subject === 'purchased_since_enrollment' || c.subject === 'order_awaiting_payment'
+      if (!noOperand && !nonEmpty(c.operand)) {
         issues.push({ path: `${path}.operand`, message: 'condition operand is required' })
       }
       // ab_bucket: "N:K" with 2 <= N <= 10 and 0 <= K < N, e.g. "3:1".
