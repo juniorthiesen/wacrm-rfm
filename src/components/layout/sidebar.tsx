@@ -24,6 +24,7 @@ import {
   Sparkles,
   Filter,
   LifeBuoy,
+  Pencil,
 } from "lucide-react";
 import {
   Avatar,
@@ -255,6 +256,16 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
               {businessName || t("nav.logoText")}
             </span>
           </Link>
+          {!businessName && (
+            <Link
+              href="/settings?tab=appearance"
+              aria-label={t("nav.setBusinessName")}
+              title={t("nav.setBusinessName")}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-800 hover:text-white"
+            >
+              <Pencil className="h-3.5 w-3.5" aria-hidden />
+            </Link>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -265,7 +276,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-4">
+        <nav className="flex-1 overflow-y-auto overscroll-contain px-3 py-4">
           {navGroups.map((group, groupIndex) => (
             <div key={group.labelKey ?? "top"} className={groupIndex > 0 ? "mt-5" : undefined}>
               {group.labelKey && (

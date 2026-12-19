@@ -34,7 +34,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
       <div
         role="status"
         aria-live="polite"
-        className="flex h-screen items-center justify-center bg-slate-950"
+        className="flex h-dvh items-center justify-center bg-slate-950"
       >
         <div className="flex flex-col items-center gap-3">
           <div
@@ -50,12 +50,12 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
   if (!user) return null;
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-950">
+    <div className="flex h-dvh overflow-hidden bg-slate-950">
       <Sidebar open={sidebarOpen} onClose={closeSidebar} />
-      <div className="flex flex-1 flex-col overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <Header onOpenSidebar={() => setSidebarOpen(true)} />
         {/* Thinner horizontal padding on mobile so cards have room to breathe. */}
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6">{children}</main>
+        <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-slate-950 p-4 sm:p-6">{children}</main>
       </div>
       <CommandPalette />
     </div>

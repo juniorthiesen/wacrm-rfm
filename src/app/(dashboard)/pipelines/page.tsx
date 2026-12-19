@@ -345,7 +345,8 @@ export default function PipelinesPage() {
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-bold text-white">{t("nav.pipelines")}</h1>
           {/* Pipeline selector dropdown */}
           <DropdownMenu>
             <DropdownMenuTrigger

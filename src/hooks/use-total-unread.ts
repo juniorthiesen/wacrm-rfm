@@ -1,16 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Conversation } from "@/types";
 
 /**
- * Count of conversations with at least one unread inbound message for
- * the current user. Used by the sidebar to surface a green dot on the
- * Inbox nav entry when the user is elsewhere in the app.
+ * Count of conversations that need attention: non-archived with at
+ * least one unread inbound message. This is THE unread scope — the
+ * sidebar badge and the inbox "Não lidas" chip both read this hook so
+ * the two numbers always mean the same thing. Archived threads are
+ * excluded (the inbox list hides them; an inbound message clears
+ * archived_at and the thread resurfaces, unread included). Campaign
+ * noise never counts: by definition it has unread_count = 0.
  *
- * Lives on its own realtime channel (distinct from the inbox page's
- * "inbox-realtime") so both can coexist without sharing state.
+ * The query filters server-side (archived_at IS NULL, unread_count > 0)
+ * instead of scanning the whole table, so PostgREST's default row cap
+ * cannot silently truncate the count on large inboxes.
  */
 export function useTotalUnread(): number {
   const [total, setTotal] = useState(0);
@@ -18,6 +23,9 @@ export function useTotalUnread(): number {
   // Keep a live local mirror of {id: unread_count} so INSERT/UPDATE/DELETE
   // events can adjust the total in O(1) without refetching.
   const countsRef = useRef<Map<string, number>>(new Map());
+  // Unique channel per hook instance: sidebar + inbox chip mount this
+  // hook at the same time, and Supabase rejects duplicate channel topics.
+  const channelSuffix = useId().replace(/[^a-zA-Z0-9]/g, "");
 
   useEffect(() => {
     const supabase = createClient();
@@ -28,7 +36,9 @@ export function useTotalUnread(): number {
     (async () => {
       const { data, error } = await supabase
         .from("conversations")
-        .select("id, unread_count");
+        .select("id, unread_count")
+        .is("archived_at", null)
+        .gt("unread_count", 0);
       if (cancelled || error || !data) return;
 
       const map = new Map<string, number>();
@@ -43,7 +53,7 @@ export function useTotalUnread(): number {
     })();
 
     const channel = supabase
-      .channel("total-unread-realtime")
+      .channel(`total-unread-${channelSuffix}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "conversations" },
@@ -54,7 +64,9 @@ export function useTotalUnread(): number {
             if (oldRow.id) map.delete(oldRow.id);
           } else {
             const row = payload.new as Conversation;
-            map.set(row.id, row.unread_count ?? 0);
+            // Archived threads leave the scope even if still unread.
+            if (row.archived_at) map.delete(row.id);
+            else map.set(row.id, row.unread_count ?? 0);
           }
           // Recompute — cheap, conversations per user stay small.
           let sum = 0;
@@ -68,7 +80,7 @@ export function useTotalUnread(): number {
       cancelled = true;
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [channelSuffix]);
 
   return total;
 }

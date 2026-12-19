@@ -8,6 +8,7 @@ import { Search, Mail, MailOpen, Megaphone, CircleDot, Clock3, CheckCircle2, Sea
 import { formatDistanceToNow } from "date-fns";
 import { ptBR, enUS } from "date-fns/locale";
 import { useTranslation } from "@/hooks/use-translation";
+import { useTotalUnread } from "@/hooks/use-total-unread";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
@@ -97,15 +98,32 @@ export function ConversationList({
     let cancelled = false;
 
     (async () => {
-      const { data, error } = await supabase
-        .from("conversations")
-        .select("*, contact:contacts(*)")
-        // Hide archived threads from the default list; an inbound message
-        // clears archived_at (webhook) so they resurface automatically.
-        .is("archived_at", null)
-        .order("last_message_at", { ascending: false });
-
-      if (cancelled) return;
+      // Page through ALL non-archived conversations. A single select is
+      // silently capped by PostgREST (1000 rows by default), which made
+      // chip counts describe only the loaded slice — e.g. "Todos 77" +
+      // "Campanhas 923" = exactly the 1000-row cap, with older unread
+      // threads invisible to the counts and the unread filter.
+      const PAGE_SIZE = 1000;
+      const all: Conversation[] = [];
+      let error: { message: string; details: string; hint: string; code: string } | null =
+        null;
+      for (let from = 0; ; from += PAGE_SIZE) {
+        const { data, error: pageError } = await supabase
+          .from("conversations")
+          .select("*, contact:contacts(*)")
+          // Hide archived threads from the default list; an inbound
+          // message clears archived_at (webhook) so they resurface.
+          .is("archived_at", null)
+          .order("last_message_at", { ascending: false })
+          .range(from, from + PAGE_SIZE - 1);
+        if (cancelled) return;
+        if (pageError) {
+          error = pageError;
+          break;
+        }
+        all.push(...((data ?? []) as Conversation[]));
+        if (!data || data.length < PAGE_SIZE) break;
+      }
 
       if (error) {
         // Supabase errors have non-enumerable properties — log fields explicitly
@@ -119,7 +137,7 @@ export function ConversationList({
         return;
       }
 
-      onConversationsLoadedRef.current(data ?? []);
+      onConversationsLoadedRef.current(all);
       setLoading(false);
     })();
 
@@ -131,10 +149,9 @@ export function ConversationList({
     // up on any events sent while the WS was disconnected or throttled.
   }, [resyncToken]);
 
-  const unreadCount = useMemo(
-    () => conversations.filter((c) => c.unread_count > 0).length,
-    [conversations],
-  );
+  // Same hook/scope as the sidebar badge (non-archived, unread > 0),
+  // so chip and badge can never diverge again.
+  const unreadCount = useTotalUnread();
 
   // A conversation is "campaign noise" when the bot sent the last message
   // and nobody has flagged it back to attention (unread_count > 0 — either
@@ -332,6 +349,7 @@ export function ConversationList({
           <button
             type="button"
             aria-pressed={showCampaigns}
+            title={t("inbox.campaignsHint")}
             onClick={() => setShowCampaigns((v) => !v)}
             className={cn(
               "inline-flex min-h-9 items-center justify-center gap-1 rounded-full px-2.5 text-xs transition-colors",
@@ -341,7 +359,9 @@ export function ConversationList({
             )}
           >
             <Megaphone className="h-3.5 w-3.5" aria-hidden />
-            {t("inbox.campaigns")}
+            {showCampaigns
+              ? t("inbox.campaigns")
+              : t("inbox.campaignsHidden")}
             {!showCampaigns && hiddenCampaignCount > 0 && (
               <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-slate-700 px-1 text-xs font-bold leading-none text-slate-300">
                 {hiddenCampaignCount}
@@ -354,7 +374,7 @@ export function ConversationList({
       {/* Conversation Items — native scroll with a thin custom scrollbar
           (min-h-0 lets the flex child actually shrink so overflow kicks
           in instead of the list growing past the viewport). */}
-      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto">
+      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {loading ? (
           <div className="space-y-1 p-3" aria-busy="true" aria-label="Carregando conversas">
             {[0, 1, 2, 3, 4].map((i) => (

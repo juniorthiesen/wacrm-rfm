@@ -264,7 +264,11 @@ html[data-theme="rose"] {
     @apply bg-background text-foreground;
   }
   html {
-    @apply font-sans;
+    @apply bg-background font-sans;
+    /* The dashboard shell owns scrolling (main is the scroll
+       container); never chain overscroll to the page itself, which
+       flashed an empty black viewport past the content. */
+    overscroll-behavior: none;
   }
 }
 

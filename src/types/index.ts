@@ -88,6 +88,8 @@ export interface Conversation {
    */
   last_message_sender_type?: SenderType;
   unread_count: number;
+  /** Set when the thread is archived; inbound messages clear it. */
+  archived_at?: string | null;
   created_at: string;
   updated_at: string;
   contact?: Contact;
