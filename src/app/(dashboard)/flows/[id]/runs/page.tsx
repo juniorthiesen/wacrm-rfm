@@ -62,32 +62,32 @@ const STATUS_META: Record<
   { label: string; classes: string; icon: typeof Clock }
 > = {
   active: {
-    label: "Active",
+    label: "Ativa",
     classes: "border-emerald-600/40 bg-emerald-500/10 text-emerald-300",
     icon: PlayCircle,
   },
   completed: {
-    label: "Completed",
+    label: "Concluída",
     classes: "border-slate-700 bg-slate-800 text-slate-300",
     icon: CircleCheck,
   },
   handed_off: {
-    label: "Handed off",
+    label: "Transferida",
     classes: "border-amber-600/40 bg-amber-500/10 text-amber-300",
     icon: UserPlus,
   },
   timed_out: {
-    label: "Timed out",
+    label: "Expirou",
     classes: "border-slate-700 bg-slate-800/60 text-slate-400",
     icon: Clock,
   },
   paused_by_agent: {
-    label: "Paused by agent",
+    label: "Pausada pelo agente",
     classes: "border-slate-700 bg-slate-800 text-slate-300",
     icon: PauseCircle,
   },
   failed: {
-    label: "Failed",
+    label: "Falhou",
     classes: "border-red-600/40 bg-red-500/10 text-red-300",
     icon: CircleAlert,
   },
@@ -128,7 +128,7 @@ export default function FlowRunsPage() {
       } catch (err) {
         if (!cancelled) {
           console.error(err);
-          toast.error("Couldn't load runs.");
+          toast.error("Falha ao carregar as execuções.");
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -158,13 +158,13 @@ export default function FlowRunsPage() {
   if (notFound || !flow) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
-        <p className="text-sm text-slate-400">Flow not found.</p>
+        <p className="text-sm text-slate-400">Fluxo não encontrado.</p>
         <button
           type="button"
           onClick={() => router.push("/flows")}
           className="text-sm text-primary hover:opacity-80"
         >
-          ← Back to flows
+          ← Voltar para fluxos
         </button>
       </div>
     );
@@ -175,21 +175,21 @@ export default function FlowRunsPage() {
       <button
         type="button"
         onClick={() => router.push(`/flows/${flow.id}`)}
-        className="mb-2 inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-300"
+        className="mb-2 inline-flex min-h-10 items-center gap-1 text-sm text-slate-400 hover:text-slate-200"
       >
         <ArrowLeft className="h-3 w-3" />
         {flow.name}
       </button>
-      <h1 className="text-xl font-semibold text-white">Runs</h1>
+      <h1 className="text-xl font-semibold text-white">Execuções</h1>
       <p className="mt-1 text-sm text-slate-400">
-        The 50 most recent times this flow ran. Expand a row to see the engine&apos;s
-        per-step log.
+        As 50 execuções mais recentes desse fluxo. Expanda uma linha para
+        ver o registro passo a passo.
       </p>
 
       {runs.length === 0 ? (
         <div className="mt-6 rounded-lg border border-dashed border-slate-700 bg-slate-900/50 px-6 py-12 text-center text-sm text-slate-400">
-          No runs yet. Trigger the flow from a personal WhatsApp number to see
-          it appear here.
+          Nenhuma execução ainda. Dispare o fluxo de um número pessoal de
+          WhatsApp para ver a execução aparecer aqui.
         </div>
       ) : (
         <div className="mt-6 flex flex-col gap-2">
@@ -222,7 +222,7 @@ function RunCard({
   const meta = STATUS_META[run.status];
   const StatusIcon = meta.icon;
   const contactLabel =
-    run.contact?.name?.trim() || run.contact?.phone || "Unknown contact";
+    run.contact?.name?.trim() || run.contact?.phone || "Contato desconhecido";
   const duration = run.ended_at
     ? formatDistanceToNow(new Date(run.ended_at), {
         addSuffix: false,
@@ -250,17 +250,17 @@ function RunCard({
               {meta.label}
             </Badge>
             {run.status === "active" && run.current_node_key && (
-              <code className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
-                at {run.current_node_key}
+              <code className="rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-400">
+                no passo {run.current_node_key}
               </code>
             )}
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-            <span>Started {format(new Date(run.started_at), "PP p")}</span>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+            <span>Iniciou em {format(new Date(run.started_at), "dd/MM/yyyy HH:mm")}</span>
             {run.reprompt_count > 0 && (
-              <span>· {run.reprompt_count} re-prompts</span>
+              <span>· {run.reprompt_count} repetições</span>
             )}
-            {duration && <span>· ran for {duration}</span>}
+            {duration && <span>· durou {duration}</span>}
           </div>
         </div>
       </button>
@@ -269,9 +269,9 @@ function RunCard({
           {Object.keys(run.vars).length > 0 && (
             <details className="mb-3">
               <summary className="cursor-pointer text-xs text-slate-400">
-                Captured vars ({Object.keys(run.vars).length})
+                Dados capturados ({Object.keys(run.vars).length})
               </summary>
-              <pre className="mt-2 overflow-x-auto rounded-md bg-slate-950 p-2 text-[11px] text-slate-300">
+              <pre className="mt-2 overflow-x-auto rounded-md bg-slate-950 p-2 text-xs text-slate-300">
                 {JSON.stringify(run.vars, null, 2)}
               </pre>
             </details>
@@ -279,7 +279,7 @@ function RunCard({
           <div className="flex flex-col gap-1">
             {events.length === 0 ? (
               <p className="text-xs text-slate-500">
-                No events recorded for this run.
+                Nenhum evento registrado nessa execução.
               </p>
             ) : (
               events.map((ev, ix) => <EventLine key={ix} ev={ev} />)
@@ -290,6 +290,18 @@ function RunCard({
     </div>
   );
 }
+
+const EVENT_LABEL: Record<string, string> = {
+  started: "iniciou",
+  node_entered: "entrou no passo",
+  message_sent: "mensagem enviada",
+  reply_received: "resposta recebida",
+  fallback_fired: "fallback acionado",
+  handoff: "transferência",
+  timeout: "expirou",
+  error: "erro",
+  completed: "concluiu",
+};
 
 const EVENT_COLOR: Record<string, string> = {
   started: "text-emerald-300",
@@ -307,19 +319,19 @@ function EventLine({ ev }: { ev: EventRow }) {
   const cls = EVENT_COLOR[ev.event_type] ?? "text-slate-400";
   return (
     <div className="flex items-start gap-2 rounded-md px-2 py-1 text-xs">
-      <span className="w-32 shrink-0 text-[10px] text-slate-500">
+      <span className="w-32 shrink-0 text-xs text-slate-500">
         {format(new Date(ev.created_at), "HH:mm:ss")}
       </span>
-      <span className={cn("w-32 shrink-0 font-mono text-[10px]", cls)}>
-        {ev.event_type}
+      <span className={cn("w-32 shrink-0 font-mono text-xs", cls)}>
+        {EVENT_LABEL[ev.event_type] ?? ev.event_type}
       </span>
       {ev.node_key && (
-        <code className="shrink-0 rounded bg-slate-800 px-1 py-0.5 text-[10px] text-slate-400">
+        <code className="shrink-0 rounded bg-slate-800 px-1 py-0.5 text-xs text-slate-400">
           {ev.node_key}
         </code>
       )}
       {Object.keys(ev.payload).length > 0 && (
-        <span className="min-w-0 truncate text-[10px] text-slate-500">
+        <span className="min-w-0 truncate text-xs text-slate-500">
           {summarizePayload(ev.payload)}
         </span>
       )}

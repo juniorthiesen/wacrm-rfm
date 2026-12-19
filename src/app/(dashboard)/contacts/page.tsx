@@ -43,7 +43,11 @@ import {
   ChevronLeft,
   ChevronRight,
   MessageSquare,
+  Tag as TagIcon,
+  Megaphone,
+  X,
 } from 'lucide-react';
+import { formatPhone } from '@/lib/contacts/phone';
 import { ContactForm } from '@/components/contacts/contact-form';
 import { ContactDetailView } from '@/components/contacts/contact-detail-view';
 import { ImportModal } from '@/components/contacts/import-modal';
@@ -65,6 +69,13 @@ export default function ContactsPage() {
   const [startingChatId, setStartingChatId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  // Filtro por etiqueta (V5) — origem não existe como coluna em
+  // contacts, então não há filtro de origem sem migration.
+  const [tagFilter, setTagFilter] = useState('');
+  // Seleção em massa (F22): persiste entre páginas da listagem.
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkTagId, setBulkTagId] = useState('');
+  const [applyingTag, setApplyingTag] = useState(false);
   const [page, setPage] = useState(0);
   const [totalCount, setTotalCount] = useState(0);
 
@@ -97,11 +108,32 @@ export default function ContactsPage() {
     const from = page * PAGE_SIZE;
     const to = from + PAGE_SIZE - 1;
 
+    // Filtro por etiqueta: resolve os ids em contact_tags primeiro
+    // (sem migration; a tabela já existe).
+    let tagContactIds: string[] | null = null;
+    if (tagFilter) {
+      const { data: ctRows } = await supabase
+        .from('contact_tags')
+        .select('contact_id')
+        .eq('tag_id', tagFilter);
+      tagContactIds = [...new Set((ctRows ?? []).map((r) => r.contact_id))];
+      if (tagContactIds.length === 0) {
+        setContacts([]);
+        setTotalCount(0);
+        setLoading(false);
+        return;
+      }
+    }
+
     let query = supabase
       .from('contacts')
       .select('*', { count: 'exact' })
       .order('created_at', { ascending: false })
       .range(from, to);
+
+    if (tagContactIds) {
+      query = query.in('id', tagContactIds);
+    }
 
     if (search.trim()) {
       const term = `%${search.trim()}%`;
@@ -111,7 +143,7 @@ export default function ContactsPage() {
     const { data, count, error } = await query;
 
     if (error) {
-      toast.error('Failed to load contacts');
+      toast.error('Falha ao carregar contatos');
       setLoading(false);
       return;
     }
@@ -146,7 +178,7 @@ export default function ContactsPage() {
 
     setContacts(enriched);
     setLoading(false);
-  }, [supabase, page, search, tagsMap]);
+  }, [supabase, page, search, tagsMap, tagFilter]);
 
   // Load-once-on-mount-ish data fetches. Each setter inside runs
   // inside an async promise completion (Supabase await), not
@@ -222,9 +254,9 @@ export default function ContactsPage() {
       .eq('id', deleteTarget.id);
 
     if (error) {
-      toast.error('Failed to delete contact');
+      toast.error('Falha ao excluir contato');
     } else {
-      toast.success('Contact deleted');
+      toast.success('Contato excluído');
       fetchContacts();
     }
 
@@ -233,7 +265,81 @@ export default function ContactsPage() {
     setDeleteTarget(null);
   }
 
+  function toggleSelected(id: string, checked: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  // F22 — etiqueta em massa. UNIQUE(contact_id, tag_id) permite
+  // upsert ignorando quem já tem a etiqueta.
+  async function applyBulkTag() {
+    if (!bulkTagId || selectedIds.size === 0) return;
+    setApplyingTag(true);
+    const rows = [...selectedIds].map((contact_id) => ({
+      contact_id,
+      tag_id: bulkTagId,
+    }));
+    const { error } = await supabase
+      .from('contact_tags')
+      .upsert(rows, { onConflict: 'contact_id,tag_id', ignoreDuplicates: true });
+    setApplyingTag(false);
+    if (error) {
+      toast.error('Falha ao aplicar a etiqueta');
+      return;
+    }
+    toast.success(
+      `Etiqueta aplicada a ${selectedIds.size} contato(s)`,
+    );
+    setSelectedIds(new Set());
+    fetchContacts();
+  }
+
+  // F22 — disparo a partir da seleção: o wizard de broadcasts já
+  // aceita audiência via sessionStorage (?retarget=chave com
+  // { contacts, label }), o mesmo caminho do retargeting.
+  async function createBroadcastFromSelection() {
+    const { data, error } = await supabase
+      .from('contacts')
+      .select('phone, name')
+      .in('id', [...selectedIds]);
+    if (error || !data) {
+      toast.error('Falha ao carregar os contatos selecionados');
+      return;
+    }
+    const withPhone = data.filter((c) => c.phone);
+    if (withPhone.length === 0) {
+      toast.error('Nenhum contato selecionado tem telefone');
+      return;
+    }
+    const key = `retarget_${Date.now()}`;
+    try {
+      sessionStorage.setItem(
+        key,
+        JSON.stringify({
+          contacts: withPhone.map((c) => ({
+            phone: c.phone,
+            name: c.name ?? undefined,
+          })),
+          label: `Seleção de contatos (${withPhone.length})`,
+        }),
+      );
+    } catch {
+      toast.error('Não foi possível preparar a audiência do disparo');
+      return;
+    }
+    router.push(`/broadcasts/new?retarget=${key}`);
+  }
+
   const totalPages = Math.ceil(totalCount / PAGE_SIZE);
+  // V5: coluna Empresa só aparece se alguém da página tiver empresa.
+  const showCompany = contacts.some((c) => c.company?.trim());
+  const columnCount = showCompany ? 8 : 7;
+  const allPageSelected =
+    contacts.length > 0 && contacts.every((c) => selectedIds.has(c.id));
   const hasNext = page < totalPages - 1;
   const hasPrev = page > 0;
 
@@ -266,8 +372,9 @@ export default function ContactsPage() {
         </div>
       </div>
 
-      {/* Search */}
-      <div className="relative max-w-sm">
+      {/* Search + filtro por etiqueta */}
+      <div className="flex flex-wrap items-center gap-2">
+      <div className="relative w-full max-w-sm">
         <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-slate-500" />
         <Input
           value={search}
@@ -281,16 +388,136 @@ export default function ContactsPage() {
           className="pl-8 bg-slate-900 border-slate-700 text-white placeholder:text-slate-500"
         />
       </div>
+      <label className="sr-only" htmlFor="contacts-tag-filter">
+        Filtrar por etiqueta
+      </label>
+      <select
+        id="contacts-tag-filter"
+        value={tagFilter}
+        onChange={(e) => {
+          setTagFilter(e.target.value);
+          setPage(0);
+        }}
+        className="h-10 rounded-md border border-slate-700 bg-slate-900 px-2 text-sm text-slate-200 focus:border-primary focus:outline-none"
+      >
+        <option value="">Todas as etiquetas</option>
+        {Object.values(tagsMap)
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map((tag) => (
+            <option key={tag.id} value={tag.id}>
+              {tag.name}
+            </option>
+          ))}
+      </select>
+      {(search || tagFilter) && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-10 text-slate-400 hover:bg-slate-800 hover:text-white"
+          onClick={() => {
+            setSearch('');
+            setTagFilter('');
+            setPage(0);
+          }}
+        >
+          <X className="size-4" />
+          Limpar filtros
+        </Button>
+      )}
+      </div>
+
+      {/* Barra de seleção em massa (F22) */}
+      {selectedIds.size > 0 && (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2"
+          role="region"
+          aria-label="Ações para os contatos selecionados"
+        >
+          <span className="text-sm font-medium text-white">
+            {selectedIds.size} contato(s) selecionado(s)
+          </span>
+          <label className="sr-only" htmlFor="contacts-bulk-tag">
+            Etiqueta para aplicar em massa
+          </label>
+          <select
+            id="contacts-bulk-tag"
+            value={bulkTagId}
+            onChange={(e) => setBulkTagId(e.target.value)}
+            className="h-10 rounded-md border border-slate-700 bg-slate-900 px-2 text-sm text-slate-200 focus:border-primary focus:outline-none"
+          >
+            <option value="">Escolher etiqueta…</option>
+            {Object.values(tagsMap)
+              .sort((a, b) => a.name.localeCompare(b.name))
+              .map((tag) => (
+                <option key={tag.id} value={tag.id}>
+                  {tag.name}
+                </option>
+              ))}
+          </select>
+          <Button
+            size="sm"
+            className="h-10 bg-primary text-primary-foreground hover:bg-primary/90"
+            disabled={!bulkTagId || applyingTag}
+            onClick={applyBulkTag}
+          >
+            {applyingTag ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <TagIcon className="size-4" />
+            )}
+            Aplicar etiqueta
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-10 border-slate-600 text-slate-100 hover:bg-slate-800"
+            onClick={createBroadcastFromSelection}
+          >
+            <Megaphone className="size-4" />
+            Criar disparo
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-10 text-slate-300 hover:bg-slate-800 hover:text-white"
+            onClick={() => setSelectedIds(new Set())}
+          >
+            Limpar seleção
+          </Button>
+        </div>
+      )}
 
       {/* Table */}
       <div className="rounded-lg border border-slate-800 overflow-hidden">
         <Table>
           <TableHeader>
             <TableRow className="border-slate-800 hover:bg-transparent">
+              <TableHead className="w-12 text-slate-400">
+                <label className="flex h-10 w-10 cursor-pointer items-center justify-center">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-primary"
+                    aria-label="Selecionar todos os contatos desta página"
+                    checked={allPageSelected}
+                    onChange={(e) => {
+                      setSelectedIds((prev) => {
+                        const next = new Set(prev);
+                        contacts.forEach((c) => {
+                          if (e.target.checked) next.add(c.id);
+                          else next.delete(c.id);
+                        });
+                        return next;
+                      });
+                    }}
+                  />
+                </label>
+              </TableHead>
               <TableHead className="text-slate-400">{t("contacts.nameCol")}</TableHead>
               <TableHead className="text-slate-400">{t("contacts.phoneCol")}</TableHead>
               <TableHead className="text-slate-400 hidden md:table-cell">{t("contacts.emailCol")}</TableHead>
-              <TableHead className="text-slate-400 hidden lg:table-cell">{t("contacts.companyCol")}</TableHead>
+              {showCompany && (
+                <TableHead className="text-slate-400 hidden lg:table-cell">{t("contacts.companyCol")}</TableHead>
+              )}
               <TableHead className="text-slate-400 hidden md:table-cell">{t("contacts.tagsCol")}</TableHead>
               <TableHead className="text-slate-400 hidden lg:table-cell">{t("contacts.createdCol")}</TableHead>
               <TableHead className="text-slate-400 w-12" />
@@ -299,7 +526,7 @@ export default function ContactsPage() {
           <TableBody>
             {loading ? (
               <TableRow className="border-slate-800">
-                <TableCell colSpan={7} className="text-center py-12">
+                <TableCell colSpan={columnCount} className="text-center py-12">
                   <div className="flex flex-col items-center gap-2">
                     <Loader2 className="size-6 animate-spin text-primary" />
                     <p className="text-sm text-slate-500">{t("common.loading")}</p>
@@ -308,13 +535,15 @@ export default function ContactsPage() {
               </TableRow>
             ) : contacts.length === 0 ? (
               <TableRow className="border-slate-800">
-                <TableCell colSpan={7} className="text-center py-12">
+                <TableCell colSpan={columnCount} className="text-center py-12">
                   <div className="flex flex-col items-center gap-2">
                     <Users className="size-8 text-slate-600" />
                     <p className="text-sm text-slate-500">
-                      {search ? t("common.none") : t("common.none")}
+                      {search || tagFilter
+                        ? 'Nenhum contato encontrado para esse filtro.'
+                        : 'Nenhum contato ainda. Adicione o primeiro ou importe um CSV.'}
                     </p>
-                    {!search && (
+                    {!search && !tagFilter && (
                       <Button
                         variant="outline"
                         size="sm"
@@ -335,25 +564,40 @@ export default function ContactsPage() {
                   className="border-slate-800 hover:bg-slate-900/50 cursor-pointer"
                   onClick={() => openDetail(contact.id)}
                 >
-                  <TableCell className="text-white font-medium">
-                    {contact.name || <span className="text-slate-500 italic">Unnamed</span>}
+                  <TableCell onClick={(e) => e.stopPropagation()}>
+                    <label className="flex h-10 w-10 cursor-pointer items-center justify-center">
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-primary"
+                        aria-label={`Selecionar ${contact.name || formatPhone(contact.phone) || 'contato'}`}
+                        checked={selectedIds.has(contact.id)}
+                        onChange={(e) =>
+                          toggleSelected(contact.id, e.target.checked)
+                        }
+                      />
+                    </label>
                   </TableCell>
-                  <TableCell className="text-slate-300 font-mono text-xs">
-                    {contact.phone}
+                  <TableCell className="text-white font-medium">
+                    {contact.name || <span className="text-slate-500 italic">Sem nome</span>}
+                  </TableCell>
+                  <TableCell className="text-slate-300 text-sm tabular-nums whitespace-nowrap">
+                    {formatPhone(contact.phone) || <span className="text-slate-600">-</span>}
                   </TableCell>
                   <TableCell className="text-slate-400 hidden md:table-cell text-sm">
                     {contact.email || <span className="text-slate-600">-</span>}
                   </TableCell>
-                  <TableCell className="text-slate-400 hidden lg:table-cell text-sm">
-                    {contact.company || <span className="text-slate-600">-</span>}
-                  </TableCell>
+                  {showCompany && (
+                    <TableCell className="text-slate-400 hidden lg:table-cell text-sm">
+                      {contact.company || <span className="text-slate-600">-</span>}
+                    </TableCell>
+                  )}
                   <TableCell className="hidden md:table-cell">
                     <div className="flex flex-wrap gap-1">
                       {contact.tags && contact.tags.length > 0 ? (
                         contact.tags.slice(0, 3).map((tag) => (
                           <span
                              key={tag.id}
-                             className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium"
+                             className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
                              style={{
                                backgroundColor: tag.color + '20',
                                color: tag.color,
@@ -366,7 +610,7 @@ export default function ContactsPage() {
                         <span className="text-slate-600 text-xs">-</span>
                       )}
                       {contact.tags && contact.tags.length > 3 && (
-                        <span className="text-[10px] text-slate-500">
+                        <span className="text-xs text-slate-500">
                           +{contact.tags.length - 3}
                         </span>
                       )}
@@ -383,8 +627,9 @@ export default function ContactsPage() {
                     <div className="flex items-center justify-end gap-1">
                     <Button
                       variant="ghost"
-                      size="icon-sm"
-                      className="text-slate-400 hover:text-primary"
+                      size="icon"
+                      className="h-10 w-10 text-slate-400 hover:text-primary"
+                      aria-label={`${t('contacts.startConversation')}: ${contact.name || formatPhone(contact.phone)}`}
                       title={t('contacts.startConversation')}
                       disabled={startingChatId === contact.id}
                       onClick={(e) => {
@@ -403,8 +648,9 @@ export default function ContactsPage() {
                         render={
                           <Button
                             variant="ghost"
-                            size="icon-sm"
-                            className="text-slate-400 hover:text-white"
+                            size="icon"
+                            className="h-10 w-10 text-slate-400 hover:text-white"
+                            aria-label={`Ações de ${contact.name || formatPhone(contact.phone) || 'contato'}`}
                             onClick={(e) => e.stopPropagation()}
                           />
                         }
@@ -451,16 +697,17 @@ export default function ContactsPage() {
       {totalPages > 1 && (
         <div className="flex items-center justify-between">
           <p className="text-xs text-slate-500">
-            {t("common.loading")} {page * PAGE_SIZE + 1}-{Math.min((page + 1) * PAGE_SIZE, totalCount)} /{' '}
+            Mostrando {page * PAGE_SIZE + 1}-{Math.min((page + 1) * PAGE_SIZE, totalCount)} de{' '}
             {totalCount}
           </p>
           <div className="flex items-center gap-1">
             <Button
               variant="outline"
-              size="icon-sm"
+              size="icon"
+              aria-label="Página anterior"
               disabled={!hasPrev}
               onClick={() => setPage((p) => p - 1)}
-              className="border-slate-700 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-30"
+              className="h-10 w-10 border-slate-700 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-30"
             >
               <ChevronLeft className="size-4" />
             </Button>
@@ -469,10 +716,11 @@ export default function ContactsPage() {
             </span>
             <Button
               variant="outline"
-              size="icon-sm"
+              size="icon"
+              aria-label="Próxima página"
               disabled={!hasNext}
               onClick={() => setPage((p) => p + 1)}
-              className="border-slate-700 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-30"
+              className="h-10 w-10 border-slate-700 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-30"
             >
               <ChevronRight className="size-4" />
             </Button>
@@ -513,11 +761,11 @@ export default function ContactsPage() {
           <DialogHeader>
             <DialogTitle className="text-white">{t("common.delete")}</DialogTitle>
             <DialogDescription className="text-slate-400">
-              Are you sure you want to delete{' '}
+              Tem certeza que quer excluir{' '}
               <span className="text-slate-200 font-medium">
-                {deleteTarget?.name || deleteTarget?.phone}
+                {deleteTarget?.name || formatPhone(deleteTarget?.phone)}
               </span>
-              ? This action cannot be undone.
+              ? Essa ação não pode ser desfeita.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="bg-slate-900 border-slate-700">

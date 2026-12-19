@@ -51,19 +51,19 @@ export function RepurchaseSection({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <MetricCard
               title={t('dashboard.repurchase.repeatRate')}
-              value={`${formatPct(data.repeat_rate)}%`}
+              value={`${formatPct(data.repeat_rate, locale)}%`}
               icon={Repeat}
               subtitle={t('dashboard.repurchase.repeatRateHint')
-                .replace('{count}', data.repeat_customers.toLocaleString())
-                .replace('{total}', data.total_customers.toLocaleString())}
+                .replace('{count}', data.repeat_customers.toLocaleString(locale))
+                .replace('{total}', data.total_customers.toLocaleString(locale))}
             />
             <MetricCard
               title={t('dashboard.repurchase.window90')}
-              value={`${formatPct(windowRate(data, 90))}%`}
+              value={`${formatPct(windowRate(data, 90), locale)}%`}
               icon={CalendarClock}
               subtitle={t('dashboard.repurchase.windowEligible').replace(
                 '{count}',
-                windowEligible(data, 90).toLocaleString(),
+                windowEligible(data, 90).toLocaleString(locale),
               )}
             />
             <MetricCard
@@ -84,10 +84,10 @@ export function RepurchaseSection({
           {/* Ladder + windows */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
             <div className="lg:col-span-3">
-              <Ladder data={data} t={t} />
+              <Ladder data={data} t={t} locale={locale} />
             </div>
             <div className="lg:col-span-2">
-              <Windows data={data} t={t} />
+              <Windows data={data} t={t} locale={locale} />
             </div>
           </div>
         </>
@@ -104,9 +104,11 @@ export function RepurchaseSection({
 function Ladder({
   data,
   t,
+  locale,
 }: {
   data: RepurchaseMetrics
   t: (key: string) => string
+  locale: string
 }) {
   const { one, two, three_plus } = data.funnel
   const max = Math.max(one, two, three_plus, 1)
@@ -132,7 +134,7 @@ function Ladder({
                 {t(`dashboard.repurchase.${r.key}`)}
               </span>
               <span className="tabular-nums text-slate-400">
-                {r.count.toLocaleString()} {t('dashboard.repurchase.customers')}
+                {r.count.toLocaleString(locale)} {t('dashboard.repurchase.customers')}
               </span>
             </div>
             <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-slate-800">
@@ -150,11 +152,11 @@ function Ladder({
       {/* Conversion callouts */}
       <div className="mt-4 grid grid-cols-2 gap-3">
         <ConvChip
-          value={`${formatPct(data.conversion.to_2nd)}%`}
+          value={`${formatPct(data.conversion.to_2nd, locale)}%`}
           label={t('dashboard.repurchase.toSecond')}
         />
         <ConvChip
-          value={`${formatPct(data.conversion.to_3rd)}%`}
+          value={`${formatPct(data.conversion.to_3rd, locale)}%`}
           label={t('dashboard.repurchase.toThird')}
         />
       </div>
@@ -166,7 +168,7 @@ function ConvChip({ value, label }: { value: string; label: string }) {
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
       <p className="text-lg font-semibold tabular-nums text-white">{value}</p>
-      <p className="mt-0.5 text-[11px] leading-tight text-slate-500">{label}</p>
+      <p className="mt-0.5 text-xs leading-tight text-slate-500">{label}</p>
     </div>
   )
 }
@@ -178,9 +180,11 @@ function ConvChip({ value, label }: { value: string; label: string }) {
 function Windows({
   data,
   t,
+  locale,
 }: {
   data: RepurchaseMetrics
   t: (key: string) => string
+  locale: string
 }) {
   const ordered = [...data.windows].sort((a, b) => a.days - b.days)
   return (
@@ -202,9 +206,9 @@ function Windows({
                 )}
               </span>
               <span className="tabular-nums text-slate-400">
-                {formatPct(w.rate)}% ·{' '}
+                {formatPct(w.rate, locale)}% ·{' '}
                 <span className="text-slate-600">
-                  {w.repurchased.toLocaleString()}/{w.eligible.toLocaleString()}
+                  {w.repurchased.toLocaleString(locale)}/{w.eligible.toLocaleString(locale)}
                 </span>
               </span>
             </div>
@@ -231,16 +235,19 @@ function windowEligible(data: RepurchaseMetrics, days: number): number {
   return data.windows.find((w) => w.days === days)?.eligible ?? 0
 }
 
-function formatPct(v: number): string {
-  // RPC already rounds to 1 decimal; drop a trailing ".0" for clean cards.
-  return Number.isInteger(v) ? String(v) : v.toFixed(1)
+function formatPct(v: number, locale: string): string {
+  // pt-BR decimal comma (27,3%), matching the rest of the dashboard.
+  // RPC already rounds to 1 decimal; maximumFractionDigits drops ".0".
+  return new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 1,
+  }).format(v)
 }
 
 function formatCurrency(v: number, locale: string): string {
   const isPt = locale.startsWith('pt')
   return new Intl.NumberFormat(isPt ? 'pt-BR' : locale, {
     style: 'currency',
-    currency: isPt ? 'BRL' : 'USD',
+    currency: 'BRL', // amounts are BRL regardless of UI language
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(v)

@@ -97,7 +97,7 @@ function Donut({ data, locale, t }: { data: PipelineDonutData; locale: string; t
 
   return (
     <div className="flex items-center justify-center">
-      <svg viewBox={`0 0 ${size} ${size}`} className="h-48 w-48" role="img" aria-label="Pipeline value by stage">
+      <svg viewBox={`0 0 ${size} ${size}`} className="h-48 w-48" role="img" aria-label={t('dashboard.openDealsByStage')}>
         {/* background ring */}
         <circle cx={cx} cy={cy} r={r} fill="none" stroke="rgb(30 41 59)" strokeWidth={ringWidth} />
         {segments.map((seg) => (
@@ -115,7 +115,7 @@ function Donut({ data, locale, t }: { data: PipelineDonutData; locale: string; t
           x={cx}
           y={cy - 6}
           textAnchor="middle"
-          className="fill-slate-500 text-[11px]"
+          className="fill-slate-400 text-xs"
         >
           {t('dashboard.total')}
         </text>
@@ -142,8 +142,8 @@ function arcPath(cx: number, cy: number, r: number, startRad: number, endRad: nu
 }
 
 function formatCurrencyShort(v: number, locale: string): string {
-  const isPt = locale.startsWith('pt')
-  const prefix = isPt ? 'R$ ' : '$'
+  void locale
+  const prefix = 'R$ ' // amounts are BRL regardless of UI language
   if (v >= 1_000_000) return `${prefix}${(v / 1_000_000).toFixed(1)}M`
   if (v >= 1_000) return `${prefix}${(v / 1_000).toFixed(1)}k`
   return `${prefix}${v.toFixed(0)}`

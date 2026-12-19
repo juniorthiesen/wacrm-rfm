@@ -142,7 +142,9 @@ export function MetaAdsPanel() {
               <button
                 type="button"
                 onClick={() => setShowToken((p) => !p)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white"
+                aria-label={t(showToken ? 'settings.whatsapp.hideToken' : 'settings.whatsapp.showToken')}
+                aria-pressed={showToken}
+                className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:text-white"
               >
                 {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>

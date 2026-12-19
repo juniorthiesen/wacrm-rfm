@@ -154,7 +154,7 @@ export function CommerceSection({ contactId }: CommerceSectionProps) {
           {data?.rfm?.segment && (
             <div className="px-1">
               <span
-                className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                className="rounded-full px-2 py-0.5 text-xs font-medium"
                 style={{
                   backgroundColor: `${SEGMENT_COLORS[data.rfm.segment] ?? "#94a3b8"}20`,
                   color: SEGMENT_COLORS[data.rfm.segment] ?? "#94a3b8",
@@ -195,7 +195,7 @@ export function CommerceSection({ contactId }: CommerceSectionProps) {
             <div className="rounded-lg bg-slate-800 px-3 py-2">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="text-[10px] uppercase tracking-wider text-slate-500">
+                  <p className="text-xs uppercase tracking-wider text-slate-500">
                     {t("inbox.commerce.lastOrder")}
                   </p>
                   <p className="truncate text-sm font-medium text-white">
@@ -222,11 +222,11 @@ export function CommerceSection({ contactId }: CommerceSectionProps) {
                     locale,
                   )}
                 </span>
-                <span className="rounded-full bg-slate-700 px-1.5 py-0.5 text-[10px]">
+                <span className="rounded-full bg-slate-700 px-1.5 py-0.5 text-xs">
                   {data.last_order.status}
                 </span>
               </div>
-              <p className="mt-1 text-[10px] text-slate-600">
+              <p className="mt-1 text-xs text-slate-600">
                 {format(
                   new Date(data.last_order.ordered_at),
                   locale === "pt-BR" ? "dd/MM/yyyy" : "MMM d, yyyy",
@@ -238,7 +238,7 @@ export function CommerceSection({ contactId }: CommerceSectionProps) {
 
           {data && data.products_purchased.length > 0 && (
             <div>
-              <div className="flex items-center gap-2 px-1 text-[10px] uppercase tracking-wider text-slate-500">
+              <div className="flex items-center gap-2 px-1 text-xs uppercase tracking-wider text-slate-500">
                 <Package className="h-3 w-3" />
                 {t("inbox.commerce.productsPurchased")}
               </div>
@@ -266,7 +266,7 @@ export function CommerceSection({ contactId }: CommerceSectionProps) {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-lg bg-slate-800 px-2 py-1.5">
-      <p className="text-[9px] uppercase tracking-wider text-slate-500">
+      <p className="text-xs uppercase tracking-wider text-slate-500">
         {label}
       </p>
       <p className="truncate text-xs font-semibold text-white">{value}</p>
@@ -345,7 +345,7 @@ function LinkOrderDialog({ contactId, onLinked }: LinkOrderDialogProps) {
     <>
       <button
         onClick={() => setOpen(true)}
-        className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-normal text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
+        className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-normal text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
       >
         <Link2 className="h-3 w-3" />
         {t("inbox.commerce.linkOrder")}
@@ -396,16 +396,16 @@ function LinkOrderDialog({ contactId, onLinked }: LinkOrderDialogProps) {
                             <span className="font-medium">
                               #{s.order_number ?? s.external_order_id}
                             </span>
-                            <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
+                            <span className="rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-400">
                               {s.platform}
                             </span>
                             {s.matched_on === "phone" && (
-                              <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-400">
+                              <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-xs text-emerald-400">
                                 {t("inbox.commerce.matchedByPhone")}
                               </span>
                             )}
                             {s.matched_on === "email" && (
-                              <span className="rounded bg-blue-500/20 px-1.5 py-0.5 text-[10px] text-blue-400">
+                              <span className="rounded bg-blue-500/20 px-1.5 py-0.5 text-xs text-blue-400">
                                 {t("inbox.commerce.matchedByEmail")}
                               </span>
                             )}
@@ -424,7 +424,7 @@ function LinkOrderDialog({ contactId, onLinked }: LinkOrderDialogProps) {
                             </span>
                           </div>
                           {(s.customer_phone || s.customer_email) && (
-                            <p className="mt-0.5 truncate text-[10px] text-slate-600">
+                            <p className="mt-0.5 truncate text-xs text-slate-600">
                               {s.customer_phone}
                               {s.customer_phone && s.customer_email && " · "}
                               {s.customer_email}

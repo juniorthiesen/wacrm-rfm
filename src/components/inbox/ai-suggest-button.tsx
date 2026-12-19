@@ -143,7 +143,7 @@ export function AiSuggestButton({
       <Button
         variant="ghost"
         size="sm"
-        className="h-9 w-9 shrink-0 p-0 text-violet-300 hover:bg-violet-500/10 hover:text-violet-200 disabled:text-slate-600"
+        className="h-11 w-11 shrink-0 p-0 text-violet-300 hover:bg-violet-500/10 hover:text-violet-200 disabled:text-slate-600"
         onClick={togglePopover}
         disabled={buttonDisabled}
         title={
@@ -174,7 +174,7 @@ export function AiSuggestButton({
             </div>
             <button
               onClick={() => setOpen(false)}
-              className="rounded-md p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              className="flex h-9 w-9 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800 hover:text-white"
               aria-label={t('common.close')}
             >
               <X className="h-3.5 w-3.5" />
@@ -256,7 +256,7 @@ export function AiSuggestButton({
                           <span className="font-medium text-slate-200">
                             {m.title}
                           </span>
-                          <span className="shrink-0 text-[10px] text-slate-500">
+                          <span className="shrink-0 text-xs text-slate-500">
                             {(m.similarity * 100).toFixed(0)}%
                           </span>
                         </div>

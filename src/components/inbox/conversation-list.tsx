@@ -4,17 +4,12 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import type { Conversation, ConversationStatus } from "@/types";
-import { Search, ChevronDown, Mail, MailOpen, Megaphone } from "lucide-react";
+import { Search, Mail, MailOpen, Megaphone, CircleDot, Clock3, CheckCircle2, SearchX, Inbox } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR, enUS } from "date-fns/locale";
 import { useTranslation } from "@/hooks/use-translation";
+import { useTotalUnread } from "@/hooks/use-total-unread";
 import { Input } from "@/components/ui/input";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 
 interface ConversationListProps {
@@ -39,10 +34,15 @@ interface ConversationListProps {
   resyncToken?: number;
 }
 
-const STATUS_COLORS: Record<ConversationStatus, string> = {
-  open: "bg-primary",
-  pending: "bg-amber-500",
-  closed: "bg-slate-500",
+// Status is never color-only (F10): each state has its own icon shape
+// plus a PT accessible label rendered next to the dot.
+const STATUS_META: Record<
+  ConversationStatus,
+  { dot: string; icon: typeof CircleDot; iconClass: string }
+> = {
+  open: { dot: "bg-primary", icon: CircleDot, iconClass: "text-primary" },
+  pending: { dot: "bg-amber-500", icon: Clock3, iconClass: "text-amber-400" },
+  closed: { dot: "bg-slate-500", icon: CheckCircle2, iconClass: "text-slate-500" },
 };
 
 const FILTER_OPTIONS: { label: string; value: ConversationStatus | "all" }[] = [
@@ -98,15 +98,32 @@ export function ConversationList({
     let cancelled = false;
 
     (async () => {
-      const { data, error } = await supabase
-        .from("conversations")
-        .select("*, contact:contacts(*)")
-        // Hide archived threads from the default list; an inbound message
-        // clears archived_at (webhook) so they resurface automatically.
-        .is("archived_at", null)
-        .order("last_message_at", { ascending: false });
-
-      if (cancelled) return;
+      // Page through ALL non-archived conversations. A single select is
+      // silently capped by PostgREST (1000 rows by default), which made
+      // chip counts describe only the loaded slice — e.g. "Todos 77" +
+      // "Campanhas 923" = exactly the 1000-row cap, with older unread
+      // threads invisible to the counts and the unread filter.
+      const PAGE_SIZE = 1000;
+      const all: Conversation[] = [];
+      let error: { message: string; details: string; hint: string; code: string } | null =
+        null;
+      for (let from = 0; ; from += PAGE_SIZE) {
+        const { data, error: pageError } = await supabase
+          .from("conversations")
+          .select("*, contact:contacts(*)")
+          // Hide archived threads from the default list; an inbound
+          // message clears archived_at (webhook) so they resurface.
+          .is("archived_at", null)
+          .order("last_message_at", { ascending: false })
+          .range(from, from + PAGE_SIZE - 1);
+        if (cancelled) return;
+        if (pageError) {
+          error = pageError;
+          break;
+        }
+        all.push(...((data ?? []) as Conversation[]));
+        if (!data || data.length < PAGE_SIZE) break;
+      }
 
       if (error) {
         // Supabase errors have non-enumerable properties — log fields explicitly
@@ -120,7 +137,7 @@ export function ConversationList({
         return;
       }
 
-      onConversationsLoadedRef.current(data ?? []);
+      onConversationsLoadedRef.current(all);
       setLoading(false);
     })();
 
@@ -132,10 +149,9 @@ export function ConversationList({
     // up on any events sent while the WS was disconnected or throttled.
   }, [resyncToken]);
 
-  const unreadCount = useMemo(
-    () => conversations.filter((c) => c.unread_count > 0).length,
-    [conversations],
-  );
+  // Same hook/scope as the sidebar badge (non-archived, unread > 0),
+  // so chip and badge can never diverge again.
+  const unreadCount = useTotalUnread();
 
   // A conversation is "campaign noise" when the bot sent the last message
   // and nobody has flagged it back to attention (unread_count > 0 — either
@@ -186,6 +202,53 @@ export function ConversationList({
     });
   }, [conversations, filter, unreadOnly, showCampaigns, isCampaignNoise, search]);
 
+  const statusCounts = useMemo(() => {
+    const visible = showCampaigns
+      ? conversations
+      : conversations.filter((c) => !isCampaignNoise(c));
+    return {
+      all: visible.length,
+      open: visible.filter((c) => c.status === "open").length,
+      pending: visible.filter((c) => c.status === "pending").length,
+      closed: visible.filter((c) => c.status === "closed").length,
+    } satisfies Record<ConversationStatus | "all", number>;
+  }, [conversations, showCampaigns, isCampaignNoise]);
+
+  // j/k moves through the visible list (F26). Ignored while typing in
+  // any field or when a modifier is held (Cmd+K etc. belong elsewhere).
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key !== "j" && e.key !== "k") return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (filtered.length === 0) return;
+      e.preventDefault();
+      const idx = filtered.findIndex((c) => c.id === activeConversationId);
+      const next =
+        e.key === "j"
+          ? filtered[Math.min(idx + 1, filtered.length - 1)]
+          : filtered[Math.max(idx - 1, 0)];
+      if (next && next.id !== activeConversationId) onSelect(next);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [filtered, activeConversationId, onSelect]);
+
+  const clearFilters = useCallback(() => {
+    setSearch("");
+    setFilter("all");
+    setUnreadOnly(false);
+  }, []);
+
   const handleSearchChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       setSearch(e.target.value);
@@ -222,53 +285,57 @@ export function ConversationList({
             value={search}
             onChange={handleSearchChange}
             placeholder={t("inbox.searchPlaceholder")}
+            aria-label={t("inbox.searchPlaceholder")}
             className="border-slate-700 bg-slate-800 pl-9 text-sm text-white placeholder-slate-500 focus:border-primary/50"
           />
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <DropdownMenu>
-            <DropdownMenuTrigger className="inline-flex items-center justify-center h-7 gap-1 px-2 text-xs text-slate-400 hover:text-white rounded-md hover:bg-slate-800">
-                {getFilterLabel(filter)}
-                <ChevronDown className="h-3 w-3" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="start"
-              className="border-slate-700 bg-slate-800"
+        {/* Status chips with counts (F9) — visible, no dropdown hunt. */}
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar conversas por status">
+          {FILTER_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              aria-pressed={filter === opt.value}
+              onClick={() => setFilter(opt.value)}
+              className={cn(
+                "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full px-2.5 text-xs transition-colors",
+                filter === opt.value
+                  ? "bg-primary/15 font-medium text-primary"
+                  : "text-slate-400 hover:bg-slate-800 hover:text-white",
+              )}
             >
-              {FILTER_OPTIONS.map((opt) => (
-                <DropdownMenuItem
-                  key={opt.value}
-                  onClick={() => setFilter(opt.value)}
-                  className={cn(
-                    "text-sm",
-                    filter === opt.value
-                      ? "text-primary"
-                      : "text-slate-300"
-                  )}
-                >
-                  {getFilterLabel(opt.value)}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+              {getFilterLabel(opt.value)}
+              <span
+                className={cn(
+                  "flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs font-bold leading-none",
+                  filter === opt.value
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-slate-700 text-slate-300",
+                )}
+              >
+                {statusCounts[opt.value]}
+              </span>
+            </button>
+          ))}
 
           <button
             type="button"
+            aria-pressed={unreadOnly}
             onClick={() => setUnreadOnly((v) => !v)}
             className={cn(
-              "inline-flex h-7 items-center justify-center gap-1 rounded-md px-2 text-xs transition-colors",
+              "inline-flex min-h-9 items-center justify-center gap-1 rounded-full px-2.5 text-xs transition-colors",
               unreadOnly
                 ? "bg-primary/15 text-primary"
                 : "text-slate-400 hover:bg-slate-800 hover:text-white"
             )}
           >
-            <Mail className="h-3 w-3" />
+            <Mail className="h-3.5 w-3.5" aria-hidden />
             {t("inbox.unreadOnly")}
             {unreadCount > 0 && (
               <span
                 className={cn(
-                  "flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold",
+                  "flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs font-bold leading-none",
                   unreadOnly
                     ? "bg-primary text-primary-foreground"
                     : "bg-slate-700 text-slate-300"
@@ -281,18 +348,22 @@ export function ConversationList({
 
           <button
             type="button"
+            aria-pressed={showCampaigns}
+            title={t("inbox.campaignsHint")}
             onClick={() => setShowCampaigns((v) => !v)}
             className={cn(
-              "inline-flex h-7 items-center justify-center gap-1 rounded-md px-2 text-xs transition-colors",
+              "inline-flex min-h-9 items-center justify-center gap-1 rounded-full px-2.5 text-xs transition-colors",
               showCampaigns
                 ? "bg-primary/15 text-primary"
                 : "text-slate-400 hover:bg-slate-800 hover:text-white"
             )}
           >
-            <Megaphone className="h-3 w-3" />
-            {t("inbox.campaigns")}
+            <Megaphone className="h-3.5 w-3.5" aria-hidden />
+            {showCampaigns
+              ? t("inbox.campaigns")
+              : t("inbox.campaignsHidden")}
             {!showCampaigns && hiddenCampaignCount > 0 && (
-              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-slate-700 px-1 text-[10px] font-bold text-slate-300">
+              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-slate-700 px-1 text-xs font-bold leading-none text-slate-300">
                 {hiddenCampaignCount}
               </span>
             )}
@@ -303,14 +374,65 @@ export function ConversationList({
       {/* Conversation Items — native scroll with a thin custom scrollbar
           (min-h-0 lets the flex child actually shrink so overflow kicks
           in instead of the list growing past the viewport). */}
-      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto">
+      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+          <div className="space-y-1 p-3" aria-busy="true" aria-label="Carregando conversas">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div key={i} className="flex items-start gap-3 px-1 py-2" aria-hidden>
+                <div className="h-10 w-10 shrink-0 animate-pulse rounded-full bg-slate-800" />
+                <div className="flex-1 space-y-2 py-1">
+                  <div className="h-3 w-1/2 animate-pulse rounded bg-slate-800" />
+                  <div className="h-3 w-4/5 animate-pulse rounded bg-slate-800/70" />
+                </div>
+              </div>
+            ))}
           </div>
         ) : filtered.length === 0 ? (
-          <div className="px-4 py-12 text-center">
-            <p className="text-sm text-slate-500">{t("inbox.noConversations")}</p>
+          <div className="flex flex-col items-center px-4 py-12 text-center">
+            {conversations.length === 0 ? (
+              <>
+                <Inbox className="mb-3 h-8 w-8 text-slate-600" aria-hidden />
+                <p className="text-sm font-medium text-slate-300">
+                  Nenhuma conversa ainda
+                </p>
+                <p className="mt-1 max-w-[16rem] text-xs text-slate-500">
+                  Quando um cliente chamar no WhatsApp conectado, a conversa
+                  aparece aqui.
+                </p>
+              </>
+            ) : search.trim() ? (
+              <>
+                <SearchX className="mb-3 h-8 w-8 text-slate-600" aria-hidden />
+                <p className="text-sm font-medium text-slate-300">
+                  Nada encontrado para “{search.trim()}”
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSearch("")}
+                  className="mt-3 min-h-9 border-slate-700 text-slate-300 hover:bg-slate-800"
+                >
+                  Limpar busca
+                </Button>
+              </>
+            ) : (
+              <>
+                <Inbox className="mb-3 h-8 w-8 text-slate-600" aria-hidden />
+                <p className="text-sm font-medium text-slate-300">
+                  {unreadOnly
+                    ? "Nenhuma conversa não lida neste filtro"
+                    : `Nenhuma conversa ${getFilterLabel(filter).toLowerCase()} por aqui`}
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={clearFilters}
+                  className="mt-3 min-h-9 border-slate-700 text-slate-300 hover:bg-slate-800"
+                >
+                  Limpar filtros
+                </Button>
+              </>
+            )}
           </div>
         ) : (
           <div className="flex flex-col">
@@ -346,7 +468,7 @@ function ConversationItem({
   const { locale, t } = useTranslation();
   const dateLocale = locale === "pt-BR" ? ptBR : enUS;
   const contact = conversation.contact;
-  const displayName = contact?.name || contact?.phone || "Unknown";
+  const displayName = contact?.name || contact?.phone || "Contato sem nome";
   const initials = displayName.charAt(0).toUpperCase();
 
   const handleClick = useCallback(() => {
@@ -388,6 +510,8 @@ function ConversationItem({
     <div
       role="button"
       tabIndex={0}
+      aria-current={isActive ? "true" : undefined}
+      aria-label={displayName}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
       className={cn(
@@ -414,7 +538,7 @@ function ConversationItem({
           <span className="truncate text-sm font-medium text-white">
             {displayName}
           </span>
-          <span className="shrink-0 text-[10px] text-slate-500">{timeAgo}</span>
+          <span className="shrink-0 text-xs text-slate-500">{timeAgo}</span>
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-2">
           <p className="truncate text-xs text-slate-400">
@@ -422,7 +546,7 @@ function ConversationItem({
           </p>
           <div className="flex shrink-0 items-center gap-1.5">
             {isUnread && (
-              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-bold leading-none text-primary-foreground" aria-label={`${conversation.unread_count} mensagens não lidas`}>
                 {conversation.unread_count}
               </span>
             )}
@@ -430,7 +554,7 @@ function ConversationItem({
               type="button"
               onClick={handleToggleUnreadClick}
               className={cn(
-                "flex h-4 w-4 items-center justify-center rounded-full text-slate-400 opacity-0 transition-opacity hover:text-white group-hover:opacity-100 focus-visible:opacity-100",
+                "flex h-9 w-9 items-center justify-center rounded-full text-slate-400 opacity-0 transition-opacity hover:text-white group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
                 isUnread && "opacity-100"
               )}
               aria-label={isUnread ? t("inbox.markRead") : t("inbox.markUnread")}
@@ -442,13 +566,25 @@ function ConversationItem({
                 <Mail className="h-3 w-3" />
               )}
             </button>
-            <span
-              className={cn(
-                "h-2 w-2 rounded-full",
-                STATUS_COLORS[conversation.status]
-              )}
-              title={conversation.status}
-            />
+            {(() => {
+              const meta = STATUS_META[conversation.status];
+              const StatusIcon = meta.icon;
+              const label =
+                conversation.status === "open"
+                  ? t("inbox.open")
+                  : conversation.status === "pending"
+                    ? t("inbox.pending")
+                    : t("inbox.closed");
+              return (
+                <span
+                  className="inline-flex items-center gap-1"
+                  title={`Status: ${label}`}
+                >
+                  <StatusIcon className={cn("h-3.5 w-3.5", meta.iconClass)} aria-hidden />
+                  <span className="sr-only">Status: {label}</span>
+                </span>
+              );
+            })()}
           </div>
         </div>
       </div>

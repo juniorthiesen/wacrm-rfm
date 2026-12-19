@@ -14,8 +14,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Radio, Plus, Loader2 } from 'lucide-react';
+import { Radio, Plus } from 'lucide-react';
 import { getBroadcastStatus } from '@/lib/broadcast-status';
+import { deriveBroadcastStatus } from '@/lib/broadcasts/derived-status';
 
 /**
  * Poll cadence while any broadcast is sending. Kept modest so we don't
@@ -76,7 +77,7 @@ export default function BroadcastsPage() {
       if (fetchError) throw fetchError;
       setBroadcasts(data ?? []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load broadcasts');
+      setError(err instanceof Error ? err.message : 'Não foi possível carregar os disparos.');
     } finally {
       setLoading(false);
     }
@@ -129,8 +130,11 @@ export default function BroadcastsPage() {
 
   if (loading) {
     return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
+      <div className="space-y-3" aria-busy="true" aria-label="Carregando disparos">
+        <div className="h-8 w-56 animate-pulse rounded bg-slate-800" aria-hidden />
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="h-14 animate-pulse rounded-xl bg-slate-900" aria-hidden />
+        ))}
       </div>
     );
   }
@@ -140,7 +144,7 @@ export default function BroadcastsPage() {
       <div className="flex h-64 flex-col items-center justify-center gap-2">
         <p className="text-sm text-red-400">{error}</p>
         <Button variant="outline" onClick={() => window.location.reload()}>
-          Retry
+          Tentar novamente
         </Button>
       </div>
     );
@@ -153,7 +157,7 @@ export default function BroadcastsPage() {
       {anySending && (
         <div
           role="progressbar"
-          aria-label="Broadcast in progress"
+          aria-label="Disparo em andamento"
           className="broadcast-indeterminate fixed inset-x-0 top-0 z-40 h-0.5 overflow-hidden bg-slate-800"
         >
           <div className="broadcast-indeterminate-bar h-0.5 bg-primary" />
@@ -217,9 +221,9 @@ export default function BroadcastsPage() {
                 <TableHead className="hidden text-right text-slate-400 sm:table-cell">
                   {t("broadcasts.recipientsLabel")}
                 </TableHead>
-                <TableHead className="hidden text-slate-400 lg:table-cell">Delivery</TableHead>
-                <TableHead className="hidden text-slate-400 lg:table-cell">Read</TableHead>
-                <TableHead className="hidden text-slate-400 xl:table-cell">Reply</TableHead>
+                <TableHead className="hidden text-slate-400 lg:table-cell">Entrega</TableHead>
+                <TableHead className="hidden text-slate-400 lg:table-cell">Leitura</TableHead>
+                <TableHead className="hidden text-slate-400 xl:table-cell">Resposta</TableHead>
                 <TableHead className="text-slate-400">{t("broadcasts.statusCol")}</TableHead>
                 <TableHead className="hidden text-slate-400 sm:table-cell">{t("broadcasts.createdCol")}</TableHead>
               </TableRow>
@@ -227,6 +231,7 @@ export default function BroadcastsPage() {
             <TableBody>
               {broadcasts.map((broadcast) => {
                 const status = getBroadcastStatus(broadcast.status);
+                const derived = deriveBroadcastStatus(broadcast);
                 return (
                   <TableRow
                     key={broadcast.id}
@@ -265,15 +270,19 @@ export default function BroadcastsPage() {
                     </TableCell>
                     <TableCell>
                       <span
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium ${status.classes}`}
+                        title={derived.note ?? undefined}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium ${
+                          derived.warn
+                            ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                            : status.classes
+                        }`}
                       >
                         {status.pulse && (
                           <span className="relative flex h-1.5 w-1.5">
-                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-yellow-400 opacity-75" />
                             <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-yellow-400" />
                           </span>
                         )}
-                        {t("broadcasts." + broadcast.status)}
+                        {derived.label}
                       </span>
                     </TableCell>
                     <TableCell className="hidden text-slate-400 sm:table-cell">

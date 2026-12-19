@@ -57,7 +57,7 @@ export default function AutomationLogsPage({
         setAutomation(autRes.data as Automation | null)
         setLogs((logRes.data ?? []) as AutomationLog[])
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load logs")
+        setError("Falha ao carregar as execuções. Tente de novo.")
       }
     }
     load()
@@ -68,7 +68,7 @@ export default function AutomationLogsPage({
       <div className="flex h-64 flex-col items-center justify-center gap-3">
         <p className="text-sm text-red-400">{error}</p>
         <Button variant="outline" onClick={() => router.push("/automations")}>
-          Back
+          Voltar
         </Button>
       </div>
     )
@@ -88,22 +88,23 @@ export default function AutomationLogsPage({
         <button
           type="button"
           onClick={() => router.push("/automations")}
-          className="flex h-8 w-8 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
-          aria-label="Back"
+          className="flex h-10 w-10 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
+          aria-label="Voltar para automações"
         >
           <ArrowLeft className="h-4 w-4" />
         </button>
         <div>
           <h1 className="text-2xl font-bold text-white">{automation.name}</h1>
-          <p className="mt-0.5 text-sm text-slate-400">Execution logs</p>
+          <p className="mt-0.5 text-sm text-slate-400">Histórico de execuções</p>
         </div>
       </div>
 
       {logs.length === 0 ? (
         <div className="flex h-48 flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40">
-          <p className="text-sm text-white">No executions yet</p>
+          <p className="text-sm text-white">Nenhuma execução ainda</p>
           <p className="mt-1 text-xs text-slate-400">
-            Trigger this automation to see runs here.
+            Quando o gatilho dessa automação acontecer, cada execução
+            aparece aqui com os passos e o resultado.
           </p>
         </div>
       ) : (
@@ -128,11 +129,11 @@ export default function AutomationLogsPage({
                   <StatusBadge status={log.status} />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium text-white">
-                      {log.contact?.name ?? log.contact?.phone ?? "Unknown contact"}
+                      {log.contact?.name ?? log.contact?.phone ?? "Contato desconhecido"}
                     </div>
                     <div className="truncate text-xs text-slate-500">
-                      {log.trigger_event} · {log.steps_executed?.length ?? 0} step
-                      {log.steps_executed?.length === 1 ? "" : "s"}
+                      {log.trigger_event} · {log.steps_executed?.length ?? 0}{" "}
+                      {log.steps_executed?.length === 1 ? "passo" : "passos"}
                     </div>
                   </div>
                   <div className="text-xs text-slate-500">
@@ -151,7 +152,7 @@ export default function AutomationLogsPage({
                         <StepRow key={i} result={r} />
                       ))}
                       {(log.steps_executed ?? []).length === 0 && (
-                        <li className="text-xs text-slate-500">No steps recorded.</li>
+                        <li className="text-xs text-slate-500">Nenhum passo registrado.</li>
                       )}
                     </ul>
                   </div>
@@ -175,11 +176,17 @@ function StatusBadge({ status }: { status: AutomationLog["status"] }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
+        "inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium",
         classes,
       )}
     >
-      {status}
+      {status === "success"
+        ? "Sucesso"
+        : status === "partial"
+          ? "Parcial"
+          : status === "failed"
+            ? "Falhou"
+            : status}
     </span>
   )
 }

@@ -19,22 +19,23 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import type { Tag } from '@/types';
+import { PanelLoading } from '@/components/settings/panel-loading';
 
 const PRESET_COLORS = [
-  { name: 'Red', value: '#ef4444' },
-  { name: 'Orange', value: '#f97316' },
-  { name: 'Amber', value: '#f59e0b' },
-  { name: 'Emerald', value: '#10b981' },
-  { name: 'Cyan', value: '#06b6d4' },
-  { name: 'Blue', value: '#3b82f6' },
-  { name: 'Violet', value: '#8b5cf6' },
-  { name: 'Pink', value: '#ec4899' },
+  { name: 'Vermelho / Red', value: '#ef4444' },
+  { name: 'Laranja / Orange', value: '#f97316' },
+  { name: 'Âmbar / Amber', value: '#f59e0b' },
+  { name: 'Verde / Emerald', value: '#10b981' },
+  { name: 'Ciano / Cyan', value: '#06b6d4' },
+  { name: 'Azul / Blue', value: '#3b82f6' },
+  { name: 'Violeta / Violet', value: '#8b5cf6' },
+  { name: 'Rosa / Pink', value: '#ec4899' },
 ];
 
 export function TagManager() {
   const supabase = createClient();
   const { user, loading: authLoading } = useAuth();
-  const { t } = useTranslation();
+  const { locale, t } = useTranslation();
 
   const [loading, setLoading] = useState(true);
   const [tags, setTags] = useState<Tag[]>([]);
@@ -142,11 +143,7 @@ export function TagManager() {
   }
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <Loader2 className="size-6 animate-spin text-primary" />
-      </div>
-    );
+    return <PanelLoading />;
   }
 
   return (
@@ -196,10 +193,12 @@ export function TagManager() {
                   />
                   {tag.name}
                   <button
+                    type="button"
                     onClick={() => confirmDelete(tag)}
-                    className="ml-0.5 rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity hover:bg-white/10"
+                    aria-label={`${t('settings.tags.deleteButton')}: ${tag.name}`}
+                    className="ml-0.5 flex size-6 items-center justify-center rounded-full opacity-0 transition-opacity hover:bg-white/10 focus:opacity-100 group-hover:opacity-100"
                   >
-                    <X className="size-3" />
+                    <X className="size-3" aria-hidden />
                   </button>
                 </span>
               ))}
@@ -222,7 +221,7 @@ export function TagManager() {
             <div className="space-y-2">
               <Label className="text-slate-300">{t('settings.tags.tagNameLabel')}</Label>
               <Input
-                placeholder="e.g. VIP Customer"
+                placeholder={locale.startsWith('pt') ? 'ex.: Cliente VIP' : 'e.g. VIP Customer'}
                 value={newTagName}
                 onChange={(e) => setNewTagName(e.target.value)}
                 className="bg-slate-800 border-slate-700 text-white placeholder:text-slate-500"
@@ -237,8 +236,11 @@ export function TagManager() {
               <div className="flex gap-2 flex-wrap">
                 {PRESET_COLORS.map((color) => (
                   <button
+                    type="button"
                     key={color.value}
                     onClick={() => setSelectedColor(color.value)}
+                    aria-label={color.name}
+                    aria-pressed={selectedColor === color.value}
                     className="relative size-8 rounded-full transition-transform hover:scale-110 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-slate-900"
                     style={{
                       backgroundColor: color.value,

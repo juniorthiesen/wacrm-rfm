@@ -19,6 +19,7 @@ import type {
   AiProviderKeyStatus,
 } from '@/lib/ai/types'
 import { DEFAULT_MODEL } from '@/lib/ai/types'
+import { ConfirmDialog } from '@/components/settings/confirm-dialog'
 
 /**
  * AI Agent settings panel.
@@ -69,6 +70,7 @@ export function AiAgentPanel() {
   const [testing, setTesting] = useState(false)
   const [savingKey, setSavingKey] = useState(false)
   const [deletingKey, setDeletingKey] = useState(false)
+  const [deleteKeyDialogOpen, setDeleteKeyDialogOpen] = useState(false)
 
   const [saveMsg, setSaveMsg] = useState<string | null>(null)
   const [testResult, setTestResult] = useState<
@@ -161,7 +163,6 @@ export function AiAgentPanel() {
   }
 
   const handleDeleteKey = async () => {
-    if (!confirm(t('aiAgent.deleteKeyConfirm'))) return
     setDeletingKey(true)
     try {
       const resp = await fetch(
@@ -183,6 +184,7 @@ export function AiAgentPanel() {
       setTimeout(() => setSaveMsg(null), 4000)
     } finally {
       setDeletingKey(false)
+      setDeleteKeyDialogOpen(false)
     }
   }
 
@@ -472,7 +474,7 @@ export function AiAgentPanel() {
                 )}
               </span>
               <button
-                onClick={handleDeleteKey}
+                onClick={() => setDeleteKeyDialogOpen(true)}
                 disabled={deletingKey}
                 className="inline-flex items-center gap-1 text-rose-300 hover:text-rose-200 disabled:opacity-50"
               >
@@ -497,7 +499,9 @@ export function AiAgentPanel() {
             <button
               type="button"
               onClick={() => setShowKey((p) => !p)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white"
+              aria-label={t(showKey ? 'auth.hidePassword' : 'auth.showPassword')}
+              aria-pressed={showKey}
+              className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:text-white"
             >
               {showKey ? (
                 <EyeOff className="h-4 w-4" />
@@ -565,6 +569,16 @@ export function AiAgentPanel() {
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={deleteKeyDialogOpen}
+        onOpenChange={setDeleteKeyDialogOpen}
+        title={t('aiAgent.deleteKey')}
+        description={t('aiAgent.deleteKeyConfirm')}
+        confirmLabel={t('aiAgent.deleteKey')}
+        onConfirm={() => void handleDeleteKey()}
+        busy={deletingKey}
+      />
     </div>
   )
 }

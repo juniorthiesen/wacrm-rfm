@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useCallback, KeyboardEvent } from "react";
+import { useState, useRef, useCallback, useEffect, KeyboardEvent } from "react";
 import {
   Send,
   LayoutTemplate,
@@ -15,6 +15,11 @@ import { cn } from "@/lib/utils";
 import { ReplyQuote } from "./reply-quote";
 import { AiSuggestButton } from "./ai-suggest-button";
 import { useTranslation } from "@/hooks/use-translation";
+import {
+  clearDraftText,
+  loadDraftText,
+  saveDraftText,
+} from "@/lib/inbox/drafts";
 import {
   Popover,
   PopoverContent,
@@ -47,6 +52,30 @@ interface MessageComposerProps {
   contactId?: string | null;
 }
 
+/**
+ * Pending attachments keyed by conversationId (F14). File objects can't
+ * be persisted to localStorage, so attachments live in memory for the
+ * page session: switching threads restores each conversation's own
+ * attachment, a reload drops it — but it can never leak into (or be
+ * sent to) another customer's thread.
+ */
+const pendingMediaByConversation = new Map<string, PendingMedia>();
+
+const QUICK_REPLIES_KEY = "wacrm:inbox-quick-replies";
+const HINT_DISMISSED_KEY = "wacrm:inbox-composer-hint-dismissed";
+
+function loadQuickReplies(): string[] {
+  try {
+    const raw = window.localStorage.getItem(QUICK_REPLIES_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -61,7 +90,7 @@ function mimeToWaMediaType(mime: string): WaMediaType {
 }
 
 export function MessageComposer({
-  conversationId: _conversationId,
+  conversationId,
   sessionExpired,
   onSend,
   onSendMedia,
@@ -72,10 +101,38 @@ export function MessageComposer({
   contactId,
 }: MessageComposerProps) {
   const { t } = useTranslation();
-  const [text, setText] = useState("");
+  // Draft is per conversation (F14): text restores from localStorage,
+  // attachment from the in-memory map above. The thread also keys this
+  // component by conversationId, so initializers run per thread.
+  const [text, setTextState] = useState(() => loadDraftText(conversationId));
   const [sending, setSending] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
-  const [pendingMedia, setPendingMedia] = useState<PendingMedia | null>(null);
+  const [pendingMedia, setPendingMediaState] = useState<PendingMedia | null>(
+    () => pendingMediaByConversation.get(conversationId) ?? null,
+  );
+  const [quickReplies, setQuickReplies] = useState<string[]>([]);
+  const [hintDismissed, setHintDismissed] = useState(true);
+
+  /** Set draft text AND persist it under this conversation only. */
+  const setText = useCallback(
+    (next: string | ((prev: string) => string)) => {
+      setTextState((prev) => {
+        const value = typeof next === "function" ? next(prev) : next;
+        saveDraftText(conversationId, value);
+        return value;
+      });
+    },
+    [conversationId],
+  );
+
+  const setPendingMedia = useCallback(
+    (next: PendingMedia | null) => {
+      if (next) pendingMediaByConversation.set(conversationId, next);
+      else pendingMediaByConversation.delete(conversationId);
+      setPendingMediaState(next);
+    },
+    [conversationId],
+  );
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -89,12 +146,25 @@ export function MessageComposer({
     el.style.height = `${Math.min(el.scrollHeight, 96)}px`;
   }, []);
 
+  useEffect(() => {
+    setQuickReplies(loadQuickReplies());
+    try {
+      setHintDismissed(
+        window.localStorage.getItem(HINT_DISMISSED_KEY) === "1",
+      );
+    } catch {
+      setHintDismissed(false);
+    }
+    requestAnimationFrame(adjustHeight);
+  }, [adjustHeight]);
+
   const clearPendingMedia = useCallback(() => {
-    setPendingMedia((prev) => {
+    setPendingMediaState((prev) => {
       if (prev) URL.revokeObjectURL(prev.objectUrl);
       return null;
     });
-  }, []);
+    pendingMediaByConversation.delete(conversationId);
+  }, [conversationId]);
 
   const handleFileSelected = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -102,13 +172,15 @@ export function MessageComposer({
       if (!file) return;
       const objectUrl = URL.createObjectURL(file);
       const mediaType = mimeToWaMediaType(file.type);
+      const previous = pendingMediaByConversation.get(conversationId);
+      if (previous) URL.revokeObjectURL(previous.objectUrl);
       setPendingMedia({ file, objectUrl, mediaType });
       setAttachOpen(false);
       e.target.value = "";
       // Focus caption input after selection
       requestAnimationFrame(() => textareaRef.current?.focus());
     },
-    [],
+    [conversationId, setPendingMedia],
   );
 
   const handleSend = useCallback(async () => {
@@ -119,6 +191,7 @@ export function MessageComposer({
       try {
         await onSendMedia(pendingMedia.file, text.trim() || undefined);
         clearPendingMedia();
+        clearDraftText(conversationId);
         setText("");
         if (textareaRef.current) textareaRef.current.style.height = "auto";
       } finally {
@@ -132,6 +205,7 @@ export function MessageComposer({
     setSending(true);
     try {
       onSend(trimmed, replyTo?.id);
+      clearDraftText(conversationId);
       setText("");
       if (textareaRef.current) textareaRef.current.style.height = "auto";
     } finally {
@@ -146,6 +220,8 @@ export function MessageComposer({
     onSendMedia,
     clearPendingMedia,
     replyTo?.id,
+    conversationId,
+    setText,
   ]);
 
   const handleKeyDown = useCallback(
@@ -163,8 +239,40 @@ export function MessageComposer({
       setText(e.target.value);
       adjustHeight();
     },
-    [adjustHeight],
+    [adjustHeight, setText],
   );
+
+  // Quick replies (F26): typing "/" at the start filters the operator's
+  // own saved replies (localStorage). No canned content is shipped.
+  const quickQuery = text.startsWith("/") ? text.slice(1).toLowerCase() : null;
+  const matchingQuickReplies =
+    quickQuery === null
+      ? []
+      : quickReplies.filter((r) => r.toLowerCase().includes(quickQuery));
+
+  const persistQuickReplies = useCallback((next: string[]) => {
+    setQuickReplies(next);
+    try {
+      window.localStorage.setItem(QUICK_REPLIES_KEY, JSON.stringify(next));
+    } catch {
+      // Session-only if storage is unavailable.
+    }
+  }, []);
+
+  const saveAsQuickReply = useCallback(() => {
+    const value = text.trim();
+    if (!value || value.startsWith("/") || quickReplies.includes(value)) return;
+    persistQuickReplies([...quickReplies, value]);
+  }, [text, quickReplies, persistQuickReplies]);
+
+  const dismissHint = useCallback(() => {
+    setHintDismissed(true);
+    try {
+      window.localStorage.setItem(HINT_DISMISSED_KEY, "1");
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const canSend = !sessionExpired && !sending && (pendingMedia !== null || text.trim().length > 0);
 
@@ -186,7 +294,7 @@ export function MessageComposer({
           {pendingMedia.mediaType === "image" ? (
             <img
               src={pendingMedia.objectUrl}
-              alt="preview"
+              alt="Pré-visualização do anexo"
               className="h-12 w-12 rounded-lg object-cover"
             />
           ) : pendingMedia.mediaType === "video" ? (
@@ -207,15 +315,16 @@ export function MessageComposer({
             <p className="truncate text-xs font-medium text-slate-200">
               {pendingMedia.file.name}
             </p>
-            <p className="text-[10px] text-slate-500">
+            <p className="text-xs text-slate-500">
               {formatBytes(pendingMedia.file.size)}
             </p>
           </div>
           <button
             type="button"
             onClick={clearPendingMedia}
-            className="shrink-0 rounded-full p-1 text-slate-400 hover:bg-slate-700 hover:text-white"
-            title="Remover"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-700 hover:text-white"
+            title="Remover anexo"
+            aria-label="Remover anexo"
           >
             <X className="h-4 w-4" />
           </button>
@@ -239,14 +348,61 @@ export function MessageComposer({
         </div>
       )}
 
+      {quickQuery !== null && (
+        <div
+          className="mb-2 rounded-xl border border-slate-700 bg-slate-800 p-2"
+          role="listbox"
+          aria-label="Respostas rápidas"
+        >
+          {matchingQuickReplies.length === 0 ? (
+            <p className="px-2 py-1.5 text-xs text-slate-400">
+              Nenhuma resposta rápida salva. Escreva uma mensagem e use
+              “Salvar como resposta rápida” abaixo para criar a primeira.
+            </p>
+          ) : (
+            matchingQuickReplies.map((reply) => (
+              <div key={reply} className="flex items-center gap-1">
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected="false"
+                  className="min-h-11 flex-1 rounded-lg px-3 py-2 text-left text-sm text-slate-200 hover:bg-slate-700"
+                  onClick={() => {
+                    setText(reply);
+                    requestAnimationFrame(() => {
+                      adjustHeight();
+                      textareaRef.current?.focus();
+                    });
+                  }}
+                >
+                  {reply}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Excluir resposta rápida: ${reply}`}
+                  title="Excluir resposta rápida"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-700 hover:text-white"
+                  onClick={() =>
+                    persistQuickReplies(quickReplies.filter((r) => r !== reply))
+                  }
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
       <div className="flex items-end gap-2">
         {/* Template button */}
         <Button
           variant="ghost"
           size="sm"
-          className="h-9 w-9 shrink-0 p-0 text-slate-400 hover:text-white"
+          className="h-11 w-11 shrink-0 p-0 text-slate-400 hover:text-white"
           onClick={onOpenTemplates}
           title={t("inbox.sendTemplateTooltip")}
+          aria-label={t("inbox.sendTemplateTooltip")}
         >
           <LayoutTemplate className="h-4 w-4" />
         </Button>
@@ -255,10 +411,11 @@ export function MessageComposer({
         <Popover open={attachOpen} onOpenChange={setAttachOpen}>
           <PopoverTrigger
             className={cn(
-              "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-50",
+              "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-50",
               pendingMedia && "text-primary",
             )}
             title="Anexar arquivo"
+            aria-label="Anexar arquivo"
             disabled={sessionExpired}
           >
             <Paperclip className="h-4 w-4" />
@@ -270,7 +427,7 @@ export function MessageComposer({
           >
             <button
               type="button"
-              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-700"
+              className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-700"
               onClick={() => imageInputRef.current?.click()}
             >
               <ImageIcon className="h-4 w-4 text-emerald-400" />
@@ -278,7 +435,7 @@ export function MessageComposer({
             </button>
             <button
               type="button"
-              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-700"
+              className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-700"
               onClick={() => documentInputRef.current?.click()}
             >
               <FileText className="h-4 w-4 text-blue-400" />
@@ -286,7 +443,7 @@ export function MessageComposer({
             </button>
             <button
               type="button"
-              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-700"
+              className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-700"
               onClick={() => audioInputRef.current?.click()}
             >
               <Music className="h-4 w-4 text-purple-400" />
@@ -347,26 +504,51 @@ export function MessageComposer({
                 : t("inbox.typeMessagePlaceholder")
           }
           disabled={sessionExpired}
+          aria-label="Mensagem"
           rows={1}
           className={cn(
-            "flex-1 resize-none rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition-colors focus:border-primary/50",
+            "min-h-11 flex-1 resize-none rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition-colors focus:border-primary/50",
             sessionExpired && "cursor-not-allowed opacity-50",
           )}
         />
 
         <Button
           size="sm"
-          className="h-9 w-9 shrink-0 bg-primary p-0 hover:bg-primary/90 disabled:opacity-40"
+          className="h-11 w-11 shrink-0 bg-primary p-0 hover:bg-primary/90 disabled:opacity-40"
           disabled={!canSend}
           onClick={handleSend}
+          aria-label="Enviar mensagem"
+          title="Enviar mensagem"
         >
           <Send className="h-4 w-4" />
         </Button>
       </div>
 
-      <p className="mt-1 pl-[4.5rem] text-[10px] text-slate-600">
-        {t("inbox.quickRepliesHint")}
-      </p>
+      {!hintDismissed && (
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 pl-1 text-xs text-slate-500">
+          <span>
+            {t("inbox.quickRepliesHint")} · Enter envia · Shift+Enter quebra
+            linha
+          </span>
+          {text.trim() && !text.startsWith("/") && (
+            <button
+              type="button"
+              onClick={saveAsQuickReply}
+              className="min-h-9 rounded-md px-2 font-medium text-slate-400 underline-offset-2 hover:text-white hover:underline"
+            >
+              Salvar como resposta rápida
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={dismissHint}
+            aria-label="Ocultar dica do composer"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-slate-500 hover:bg-slate-800 hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

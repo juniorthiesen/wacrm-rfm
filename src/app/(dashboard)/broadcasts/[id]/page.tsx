@@ -21,7 +21,6 @@ import {
 } from '@/components/ui/dropdown-menu';
 import {
   ArrowLeft,
-  Loader2,
   Users,
   Send,
   CheckCheck,
@@ -41,6 +40,24 @@ import {
   getRecipientStatus,
 } from '@/lib/broadcast-status';
 import { BroadcastReturn } from '@/components/broadcasts/broadcast-return';
+import { deriveBroadcastStatus } from '@/lib/broadcasts/derived-status';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+
+const RECIPIENT_STATUS_LABELS: Record<string, string> = {
+  pending: 'Pendente',
+  sent: 'Enviado',
+  delivered: 'Entregue',
+  read: 'Lido',
+  replied: 'Respondeu',
+  failed: 'Falhou',
+};
 import { BroadcastRetargeting } from '@/components/broadcasts/broadcast-retargeting';
 
 interface StatCardProps {
@@ -82,7 +99,7 @@ function FunnelChart({ steps }: { steps: FunnelStep[] }) {
   const max = Math.max(...steps.map((s) => s.value), 1);
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
-      <h3 className="mb-4 text-sm font-medium text-white">Funnel</h3>
+      <h3 className="mb-4 text-sm font-medium text-white">Funil de entrega</h3>
       <div className="space-y-2">
         {steps.map((step) => {
           const pctOfMax = Math.max(5, Math.round((step.value / max) * 100));
@@ -185,7 +202,7 @@ export default function BroadcastDetailPage() {
         if (recsError) throw recsError;
         setRecipients(recs ?? []);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load broadcast');
+        setError(err instanceof Error ? err.message : 'Não foi possível carregar o disparo.');
       } finally {
         setLoading(false);
       }
@@ -205,19 +222,19 @@ export default function BroadcastDetailPage() {
   function handleExport() {
     if (!broadcast) return;
     const header = [
-      'Contact',
-      'Phone',
+      'Contato',
+      'Telefone',
       'Status',
-      'Sent At',
-      'Delivered At',
-      'Read At',
-      'Replied At',
-      'Error',
+      'Enviado em',
+      'Entregue em',
+      'Lido em',
+      'Respondeu em',
+      'Erro',
     ];
     const rows = recipients.map((r) => [
       r.contact?.name ?? '',
       r.contact?.phone ?? '',
-      r.status,
+      RECIPIENT_STATUS_LABELS[r.status] ?? r.status,
       r.sent_at ?? '',
       r.delivered_at ?? '',
       r.read_at ?? '',
@@ -242,10 +259,10 @@ export default function BroadcastDetailPage() {
       .eq('id', broadcastId);
     setDeleting(false);
     if (delErr) {
-      toast.error(`Failed to delete: ${delErr.message}`);
+      toast.error(`Não foi possível excluir: ${delErr.message}`);
       return;
     }
-    toast.success('Broadcast deleted');
+    toast.success('Disparo excluído');
     router.push('/broadcasts');
   }
 
@@ -262,11 +279,11 @@ export default function BroadcastDetailPage() {
       .eq('id', broadcastId);
     setPausing(false);
     if (pauseErr) {
-      toast.error(`Failed to pause: ${pauseErr.message}`);
+      toast.error(`Não foi possível pausar: ${pauseErr.message}`);
       return;
     }
     setBroadcast((b) => (b ? { ...b, status: 'paused' } : b));
-    toast.success('Broadcast paused');
+    toast.success('Disparo pausado');
   }
 
   async function handleResume() {
@@ -278,17 +295,23 @@ export default function BroadcastDetailPage() {
       .eq('id', broadcastId);
     setResuming(false);
     if (resumeErr) {
-      toast.error(`Failed to resume: ${resumeErr.message}`);
+      toast.error(`Não foi possível retomar: ${resumeErr.message}`);
       return;
     }
     setBroadcast((b) => (b ? { ...b, status: 'sending' } : b));
-    toast.success('Broadcast resumed');
+    toast.success('Disparo retomado');
   }
 
   if (loading) {
     return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
+      <div className="space-y-4" aria-busy="true" aria-label="Carregando disparo">
+        <div className="h-8 w-72 animate-pulse rounded bg-slate-800" aria-hidden />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6" aria-hidden>
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="h-24 animate-pulse rounded-xl bg-slate-900" />
+          ))}
+        </div>
+        <div className="h-40 animate-pulse rounded-xl bg-slate-900" aria-hidden />
       </div>
     );
   }
@@ -296,21 +319,22 @@ export default function BroadcastDetailPage() {
   if (error || !broadcast) {
     return (
       <div className="flex h-64 flex-col items-center justify-center gap-2">
-        <p className="text-sm text-red-400">{error ?? 'Broadcast not found'}</p>
+        <p className="text-sm text-red-400">{error ?? 'Disparo não encontrado'}</p>
         <Button variant="outline" onClick={() => router.push('/broadcasts')}>
-          Back to Broadcasts
+          Voltar para disparos
         </Button>
       </div>
     );
   }
 
   const status = getBroadcastStatus(broadcast.status);
+  const derived = deriveBroadcastStatus(broadcast);
 
   const funnelSteps: FunnelStep[] = [
-    { label: 'Sent', value: broadcast.sent_count, color: 'bg-primary' },
-    { label: 'Delivered', value: broadcast.delivered_count, color: 'bg-teal-500' },
-    { label: 'Read', value: broadcast.read_count, color: 'bg-blue-500' },
-    { label: 'Replied', value: broadcast.replied_count, color: 'bg-indigo-500' },
+    { label: 'Enviados', value: broadcast.sent_count, color: 'bg-primary' },
+    { label: 'Entregues', value: broadcast.delivered_count, color: 'bg-teal-500' },
+    { label: 'Lidos', value: broadcast.read_count, color: 'bg-blue-500' },
+    { label: 'Responderam', value: broadcast.replied_count, color: 'bg-indigo-500' },
   ];
 
   return (
@@ -321,8 +345,10 @@ export default function BroadcastDetailPage() {
           <Button
             variant="outline"
             size="icon"
+            aria-label="Voltar para disparos"
+            title="Voltar para disparos"
             onClick={() => router.push('/broadcasts')}
-            className="border-slate-700"
+            className="h-11 w-11 border-slate-700"
           >
             <ArrowLeft className="h-4 w-4" />
           </Button>
@@ -330,17 +356,26 @@ export default function BroadcastDetailPage() {
             <div className="flex items-center gap-3">
               <h1 className="text-2xl font-bold text-white">{broadcast.name}</h1>
               <span
-                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${status.classes}`}
+                title={derived.note ?? undefined}
+                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${
+                  derived.warn
+                    ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                    : status.classes
+                }`}
               >
-                {status.label}
+                {derived.label}
               </span>
             </div>
             <div className="mt-1 flex items-center gap-3 text-sm text-slate-400">
-              <span>Template: {broadcast.template_name}</span>
-              <span>-</span>
+              <span>Modelo: {broadcast.template_name}</span>
+              <span aria-hidden>-</span>
               <span>
-                Created {new Date(broadcast.created_at).toLocaleDateString()}
+                Criado em{' '}
+                {new Date(broadcast.created_at).toLocaleDateString('pt-BR')}
               </span>
+              {derived.note && (
+                <span className="text-amber-300">{derived.note}</span>
+              )}
             </div>
           </div>
         </div>
@@ -355,11 +390,11 @@ export default function BroadcastDetailPage() {
               size="sm"
               onClick={handlePause}
               disabled={pausing}
-              title="Pause sending — resume later from where it left off"
+              title="Pausar o envio — retome depois de onde parou"
               className="border-orange-500/30 bg-transparent text-orange-400 hover:bg-orange-500/10 disabled:opacity-40"
             >
               <Pause className="h-3.5 w-3.5" />
-              {pausing ? 'Pausing…' : 'Pause'}
+              {pausing ? 'Pausando…' : 'Pausar'}
             </Button>
           )}
           {broadcast.status === 'paused' && (
@@ -368,11 +403,11 @@ export default function BroadcastDetailPage() {
               size="sm"
               onClick={handleResume}
               disabled={resuming}
-              title="Resume sending"
+              title="Retomar o envio"
               className="border-primary/30 bg-transparent text-primary hover:bg-primary/10 disabled:opacity-40"
             >
               <Play className="h-3.5 w-3.5" />
-              {resuming ? 'Resuming…' : 'Resume'}
+              {resuming ? 'Retomando…' : 'Retomar'}
             </Button>
           )}
 
@@ -380,86 +415,95 @@ export default function BroadcastDetailPage() {
               "Delete Pipeline" flow. Mid-send or paused broadcasts can't be
               deleted because orphaning in-flight Meta messages would leave
               the funnel inconsistent. */}
-          {confirmDelete ? (
-            <div className="flex items-center gap-2 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-sm">
-              <span className="text-red-300">Delete this broadcast?</span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setConfirmDelete(false)}
-                disabled={deleting}
-                className="h-7 border-slate-700 bg-transparent text-slate-300 hover:bg-slate-800"
-              >
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                onClick={handleDelete}
-                disabled={deleting}
-                className="h-7 bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
-              >
-                {deleting ? 'Deleting…' : 'Confirm'}
-              </Button>
-            </div>
-          ) : (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={broadcast.status === 'sending' || broadcast.status === 'paused'}
-              onClick={() => setConfirmDelete(true)}
-              title={
-                broadcast.status === 'sending' || broadcast.status === 'paused'
-                  ? 'Cannot delete while a broadcast is sending or paused'
-                  : 'Delete this broadcast'
-              }
-              className="border-red-500/30 bg-transparent text-red-400 hover:bg-red-500/10 disabled:opacity-40"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Delete
-            </Button>
-          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={broadcast.status === 'sending' || broadcast.status === 'paused'}
+            onClick={() => setConfirmDelete(true)}
+            title={
+              broadcast.status === 'sending' || broadcast.status === 'paused'
+                ? 'Não é possível excluir enquanto o disparo está enviando ou pausado'
+                : 'Excluir este disparo'
+            }
+            className="text-slate-400 hover:bg-red-500/10 hover:text-red-300 disabled:opacity-40"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Excluir
+          </Button>
+
+          <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+            <DialogContent className="border-slate-700 bg-slate-900 sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle className="text-white">
+                  Excluir este disparo?
+                </DialogTitle>
+                <DialogDescription className="text-slate-400">
+                  O histórico de destinatários e métricas de “{broadcast.name}”
+                  será apagado. Essa ação não pode ser desfeita.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button
+                  variant="outline"
+                  onClick={() => setConfirmDelete(false)}
+                  disabled={deleting}
+                  className="border-slate-700 text-slate-300 hover:bg-slate-800"
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  variant="destructive"
+                  onClick={handleDelete}
+                  disabled={deleting}
+                >
+                  <Trash2 className="size-4" />
+                  {deleting ? 'Excluindo…' : 'Excluir disparo'}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </div>
       </div>
 
       {/* Stats — 6 cards: Total / Sent / Delivered / Read / Replied / Failed */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <StatCard
-          label="Total Recipients"
+          label="Total de destinatários"
           value={broadcast.total_recipients}
           total={broadcast.total_recipients}
           icon={<Users className="h-4 w-4" />}
           color="bg-slate-800 text-slate-300"
         />
         <StatCard
-          label="Sent"
+          label="Enviados"
           value={broadcast.sent_count}
           total={broadcast.total_recipients}
           icon={<Send className="h-4 w-4" />}
           color="bg-primary/10 text-primary"
         />
         <StatCard
-          label="Delivered"
+          label="Entregues"
           value={broadcast.delivered_count}
           total={broadcast.total_recipients}
           icon={<CheckCheck className="h-4 w-4" />}
           color="bg-teal-500/10 text-teal-400"
         />
         <StatCard
-          label="Read"
+          label="Lidos"
           value={broadcast.read_count}
           total={broadcast.total_recipients}
           icon={<Eye className="h-4 w-4" />}
           color="bg-blue-500/10 text-blue-400"
         />
         <StatCard
-          label="Replied"
+          label="Responderam"
           value={broadcast.replied_count}
           total={broadcast.total_recipients}
           icon={<MessageCircle className="h-4 w-4" />}
           color="bg-indigo-500/10 text-indigo-400"
         />
         <StatCard
-          label="Failed"
+          label="Falharam"
           value={broadcast.failed_count}
           total={broadcast.total_recipients}
           icon={<AlertCircle className="h-4 w-4" />}
@@ -483,8 +527,8 @@ export default function BroadcastDetailPage() {
       <div className="rounded-xl border border-slate-800 bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3">
           <h2 className="text-sm font-medium text-white">
-            Recipients ({filteredRecipients.length}
-            {statusFilter !== 'all' ? ` of ${recipients.length}` : ''})
+            Destinatários ({filteredRecipients.length}
+            {statusFilter !== 'all' ? ` de ${recipients.length}` : ''})
           </h2>
           <div className="flex items-center gap-2">
             <DropdownMenu>
@@ -499,8 +543,8 @@ export default function BroadcastDetailPage() {
               >
                 <Filter className="h-3.5 w-3.5" />
                 {statusFilter === 'all'
-                  ? 'All statuses'
-                  : getRecipientStatus(statusFilter).label}
+                  ? 'Todos os status'
+                  : (RECIPIENT_STATUS_LABELS[statusFilter] ?? statusFilter)}
                 <ChevronDown className="h-3 w-3" />
               </DropdownMenuTrigger>
               <DropdownMenuContent className="border-slate-700 bg-slate-900">
@@ -510,7 +554,7 @@ export default function BroadcastDetailPage() {
                     statusFilter === 'all' ? 'text-primary' : 'text-slate-300'
                   }
                 >
-                  All statuses
+                  Todos os status
                 </DropdownMenuItem>
                 {RECIPIENT_STATUSES.map((s) => (
                   <DropdownMenuItem
@@ -522,7 +566,7 @@ export default function BroadcastDetailPage() {
                         : 'text-slate-300'
                     }
                   >
-                    {getRecipientStatus(s).label}
+                    {RECIPIENT_STATUS_LABELS[s] ?? s}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuContent>
@@ -536,31 +580,41 @@ export default function BroadcastDetailPage() {
               className="border-slate-700 text-slate-300 hover:bg-slate-800"
             >
               <Download className="h-3.5 w-3.5" />
-              Export CSV
+              Exportar CSV
             </Button>
           </div>
         </div>
 
         {filteredRecipients.length === 0 ? (
-          <div className="flex h-32 items-center justify-center">
+          <div className="flex h-32 flex-col items-center justify-center gap-3">
             <p className="text-sm text-slate-400">
               {recipients.length === 0
-                ? 'No recipients found.'
-                : 'No recipients match this filter.'}
+                ? 'Nenhum destinatário neste disparo.'
+                : 'Nenhum destinatário com esse status.'}
             </p>
+            {recipients.length > 0 && statusFilter !== 'all' && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setStatusFilter('all')}
+                className="min-h-9 border-slate-700 text-slate-300 hover:bg-slate-800"
+              >
+                Limpar filtro
+              </Button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow className="border-slate-800 hover:bg-transparent">
-                  <TableHead className="text-slate-400">Contact</TableHead>
-                  <TableHead className="text-slate-400">Phone</TableHead>
+                  <TableHead className="text-slate-400">Contato</TableHead>
+                  <TableHead className="text-slate-400">Telefone</TableHead>
                   <TableHead className="text-slate-400">Status</TableHead>
-                  <TableHead className="text-slate-400">Sent</TableHead>
-                  <TableHead className="text-slate-400">Delivered</TableHead>
-                  <TableHead className="text-slate-400">Read</TableHead>
-                  <TableHead className="text-slate-400">Error</TableHead>
+                  <TableHead className="text-slate-400">Enviado</TableHead>
+                  <TableHead className="text-slate-400">Entregue</TableHead>
+                  <TableHead className="text-slate-400">Lido</TableHead>
+                  <TableHead className="text-slate-400">Erro</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -569,7 +623,7 @@ export default function BroadcastDetailPage() {
                   return (
                     <TableRow key={recipient.id} className="border-slate-800">
                       <TableCell className="font-medium text-white">
-                        {recipient.contact?.name ?? 'Unknown'}
+                        {recipient.contact?.name ?? 'Sem nome'}
                       </TableCell>
                       <TableCell className="text-slate-300">
                         {recipient.contact?.phone ?? '-'}
@@ -578,22 +632,22 @@ export default function BroadcastDetailPage() {
                         <span
                           className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${rStatus.classes}`}
                         >
-                          {rStatus.label}
+                          {RECIPIENT_STATUS_LABELS[recipient.status] ?? recipient.status}
                         </span>
                       </TableCell>
                       <TableCell className="text-slate-400">
                         {recipient.sent_at
-                          ? new Date(recipient.sent_at).toLocaleString()
+                          ? new Date(recipient.sent_at).toLocaleString('pt-BR')
                           : '-'}
                       </TableCell>
                       <TableCell className="text-slate-400">
                         {recipient.delivered_at
-                          ? new Date(recipient.delivered_at).toLocaleString()
+                          ? new Date(recipient.delivered_at).toLocaleString('pt-BR')
                           : '-'}
                       </TableCell>
                       <TableCell className="text-slate-400">
                         {recipient.read_at
-                          ? new Date(recipient.read_at).toLocaleString()
+                          ? new Date(recipient.read_at).toLocaleString('pt-BR')
                           : '-'}
                       </TableCell>
                       <TableCell className="max-w-xs truncate text-xs text-red-400">

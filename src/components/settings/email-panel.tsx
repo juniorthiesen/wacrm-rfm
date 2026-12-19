@@ -15,6 +15,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { PanelLoading } from "@/components/settings/panel-loading"
 
 /**
  * Settings → E-mail. Configures the Resend channel (src/lib/email).
@@ -170,11 +171,7 @@ export function EmailPanel() {
   }
 
   if (loading) {
-    return (
-      <div className="flex items-center gap-2 text-sm text-slate-400">
-        <Loader2 className="size-4 animate-spin" /> Carregando…
-      </div>
-    )
+    return <PanelLoading />
   }
 
   const field = (label: string, key: keyof Form, props: { placeholder?: string; type?: string } = {}) => (
@@ -255,6 +252,7 @@ export function EmailPanel() {
               <Button
                 type="button"
                 variant="outline"
+                aria-label="Copiar URL do webhook"
                 onClick={() => {
                   navigator.clipboard.writeText(webhookUrl)
                   toast.success("URL copiada")

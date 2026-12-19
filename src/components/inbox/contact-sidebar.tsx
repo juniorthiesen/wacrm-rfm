@@ -24,9 +24,10 @@ import { CommerceSection } from "./commerce-section";
 
 interface ContactSidebarProps {
   contact: Contact | null;
+  className?: string;
 }
 
-export function ContactSidebar({ contact }: ContactSidebarProps) {
+export function ContactSidebar({ contact, className }: ContactSidebarProps) {
   const { locale, t } = useTranslation();
   const dateLocale = locale === "pt-BR" ? ptBR : enUS;
   const [copied, setCopied] = useState(false);
@@ -118,8 +119,18 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
 
   if (!contact) {
     return (
-      <div className="flex h-full w-70 items-center justify-center border-l border-slate-800 bg-slate-900">
-        <p className="text-sm text-slate-500">{t("inbox.noSelectedChat")}</p>
+      <div
+        className={cn(
+          "flex h-full w-70 items-center justify-center border-l border-slate-800 bg-slate-900 px-6",
+          className,
+        )}
+      >
+        {/* Distinct from the center empty state (V1/V10): this panel is
+            about the contact, it doesn't repeat "select a conversation". */}
+        <p className="text-center text-sm text-slate-500">
+          Os detalhes do contato — tags, pedidos, negócios e notas — aparecem
+          aqui quando uma conversa é selecionada.
+        </p>
       </div>
     );
   }
@@ -128,7 +139,7 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
   const initials = displayName.charAt(0).toUpperCase();
 
   return (
-    <div className="flex h-full w-70 flex-col border-l border-slate-800 bg-slate-900">
+    <div className={cn("flex h-full w-70 flex-col border-l border-slate-800 bg-slate-900", className)}>
       <ScrollArea className="flex-1">
         <div className="p-4">
           {/* Contact Info */}
@@ -156,7 +167,7 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
           <div className="mt-4 space-y-2">
             <button
               onClick={handleCopyPhone}
-              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-300 transition-colors hover:bg-slate-800"
+              className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-300 transition-colors hover:bg-slate-800"
             >
               <Phone className="h-4 w-4 text-slate-500" />
               <span className="flex-1 text-left">{contact.phone}</span>
@@ -191,7 +202,7 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
                 tags.map((tag) => (
                   <span
                     key={tag.contact_tag_id}
-                    className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                    className="rounded-full px-2 py-0.5 text-xs font-medium"
                     style={{
                       backgroundColor: `${tag.color}20`,
                       color: tag.color,
@@ -238,7 +249,7 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
                       </span>
                       {deal.stage && (
                         <span
-                          className="rounded-full px-1.5 py-0.5 text-[10px]"
+                          className="rounded-full px-1.5 py-0.5 text-xs"
                           style={{
                             backgroundColor: `${deal.stage.color}20`,
                             color: deal.stage.color,
@@ -274,7 +285,9 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
                 />
                 <Button
                   size="sm"
-                  className="h-auto bg-primary px-2 hover:bg-primary/90"
+                  aria-label="Adicionar nota"
+                  title="Adicionar nota"
+                  className="h-auto min-w-11 bg-primary px-2 hover:bg-primary/90"
                   onClick={handleAddNote}
                   disabled={!newNote.trim() || addingNote}
                 >
@@ -291,7 +304,7 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
                     <p className="whitespace-pre-wrap text-xs text-slate-300">
                       {note.note_text}
                     </p>
-                    <p className="mt-1 text-[10px] text-slate-600">
+                    <p className="mt-1 text-xs text-slate-600">
                       {format(new Date(note.created_at), locale === "pt-BR" ? "dd/MM/yyyy HH:mm" : "MMM d, yyyy HH:mm", { locale: dateLocale })}
                     </p>
                   </div>

@@ -78,7 +78,7 @@ export default function AiAgentLayout({
               <Icon className="h-4 w-4" />
               {t(tab.label)}
               {tab.badge === 'pending' && pending > 0 && (
-                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-500 px-1 text-[10px] font-medium text-white">
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-500 px-1 text-xs font-medium text-white">
                   {pending > 99 ? '99+' : pending}
                 </span>
               )}

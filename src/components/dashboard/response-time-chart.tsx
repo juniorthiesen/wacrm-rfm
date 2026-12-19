@@ -96,7 +96,7 @@ function Bars({
   const ticks = [0, maxY / 2, maxY].map((t) => Math.round(t))
 
   return (
-    <svg viewBox={`0 0 ${VB_W} ${VB_H}`} className="h-[220px] w-full" role="img">
+    <svg viewBox={`0 0 ${VB_W} ${VB_H}`} className="h-[220px] w-full" role="img" aria-label={t('dashboard.averageResponseTime')}>
       {/* Y grid */}
       {ticks.map((t) => {
         const y = yFor(t)
@@ -115,7 +115,7 @@ function Bars({
               y={y}
               textAnchor="end"
               dominantBaseline="middle"
-              className="fill-slate-500 text-[10px]"
+              className="fill-slate-400 text-xs"
             >
               {t}m
             </text>
@@ -141,7 +141,7 @@ function Bars({
             x={VB_W - PADDING.right - 4}
             y={yFor(thresholdMinutes) - 4}
             textAnchor="end"
-            className="fill-rose-300 text-[10px]"
+            className="fill-rose-300 text-xs"
           >
             {t('dashboard.targetTime').replace('{minutes}', String(thresholdMinutes))}
           </text>
@@ -176,7 +176,7 @@ function Bars({
               x={x + barW / 2}
               y={VB_H - 10}
               textAnchor="middle"
-              className="fill-slate-400 text-[11px]"
+              className="fill-slate-400 text-xs"
             >
               {t('common.daysShort.' + i)}
             </text>

@@ -7,6 +7,7 @@ import { Loader2, Upload, Trash2, Mail, CircleAlert } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
 import { useTranslation } from '@/hooks/use-translation';
+import { mapAuthError } from '@/lib/auth-errors';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -40,7 +41,7 @@ export function ProfileForm() {
   const { user, profile, refreshProfile } = useAuth();
   const supabase = createClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { t } = useTranslation();
+  const { locale, t } = useTranslation();
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -169,7 +170,7 @@ export function ProfileForm() {
         if (emailError) {
           // Partial success: name/avatar saved but email didn't.
           toast.success(t('settings.profile.saved'));
-          toast.error(`${t('settings.profile.emailChangeFailed')} ${emailError.message}`);
+          toast.error(`${t('settings.profile.emailChangeFailed')} ${mapAuthError(emailError, locale)}`);
           setSaving(false);
           await refreshProfile();
           return;
@@ -204,7 +205,7 @@ export function ProfileForm() {
       removeAvatar);
 
   const joined = user?.created_at
-    ? new Date(user.created_at).toLocaleDateString(undefined, {
+    ? new Date(user.created_at).toLocaleDateString(locale, {
         year: 'numeric',
         month: 'long',
         day: 'numeric',
@@ -226,7 +227,7 @@ export function ProfileForm() {
           <div className="flex flex-wrap items-center gap-5">
             <Avatar size="lg" className="size-16">
               {currentAvatar ? (
-                <AvatarImage src={currentAvatar} alt={fullName || 'Avatar'} />
+                <AvatarImage src={currentAvatar} alt={fullName || ''} />
               ) : null}
               <AvatarFallback className="bg-primary/10 text-base text-primary">
                 {initial}
@@ -277,6 +278,7 @@ export function ProfileForm() {
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder={t('settings.profile.displayNamePlaceholder')}
+              autoComplete="name"
               maxLength={120}
               disabled={saving}
               required
@@ -290,6 +292,7 @@ export function ProfileForm() {
             <Input
               id="profile-email"
               type="email"
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               disabled={saving}
@@ -313,8 +316,16 @@ export function ProfileForm() {
             <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
               <div>
                 <dt className="text-slate-500">{t('settings.profile.role')}</dt>
-                <dd className="mt-0.5 font-mono text-slate-200">
-                  {profile?.role ?? 'user'}
+                <dd className="mt-0.5 text-slate-200">
+                  {t(
+                    profile?.role === 'admin'
+                      ? 'settings.profile.roleAdmin'
+                      : profile?.role === 'viewer'
+                        ? 'settings.profile.roleViewer'
+                        : profile?.role === 'agent'
+                          ? 'settings.profile.roleAgent'
+                          : 'settings.profile.roleUser',
+                  )}
                 </dd>
               </div>
               <div>

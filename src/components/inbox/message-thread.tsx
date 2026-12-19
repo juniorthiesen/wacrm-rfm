@@ -23,6 +23,7 @@ import {
   RefreshCw,
   MoreVertical,
   Archive,
+  Info,
   Trash2,
 } from "lucide-react";
 import { format, isToday, isYesterday, differenceInHours, type Locale as DateLocale } from "date-fns";
@@ -106,6 +107,8 @@ interface MessageThreadProps {
    * working; the button is only rendered when this is provided.
    */
   onRefresh?: () => void;
+  /** Opens the contact details sheet (mobile/tablet, F18). */
+  onShowContact?: () => void;
 }
 
 function formatDateSeparator(dateStr: string, t: (k: string) => string, dateLocale: unknown, locale: string): string {
@@ -164,6 +167,7 @@ export function MessageThread({
   onBack,
   resyncToken = 0,
   onRefresh,
+  onShowContact,
 }: MessageThreadProps) {
   const { locale, t } = useTranslation();
   const dateLocale = locale === "pt-BR" ? ptBR : enUS;
@@ -581,19 +585,40 @@ export function MessageThread({
     [conversation, onNewMessage, onUpdateMessage]
   );
 
-  const handleStatusChange = useCallback(
-    async (status: ConversationStatus) => {
-      if (!conversation) return;
-
+  const applyStatus = useCallback(
+    async (conversationId: string, status: ConversationStatus) => {
       const supabase = createClient();
-      await supabase
+      const { error } = await supabase
         .from("conversations")
         .update({ status })
-        .eq("id", conversation.id);
-
-      onStatusChange(conversation.id, status);
+        .eq("id", conversationId);
+      if (error) return false;
+      onStatusChange(conversationId, status);
+      return true;
     },
-    [conversation, onStatusChange]
+    [onStatusChange],
+  );
+
+  const handleStatusChange = useCallback(
+    async (status: ConversationStatus) => {
+      if (!conversation || status === conversation.status) return;
+      const previous = conversation.status;
+      const ok = await applyStatus(conversation.id, status);
+      if (!ok) return;
+      const label =
+        status === "closed"
+          ? "Conversa fechada"
+          : status === "pending"
+            ? "Conversa marcada como pendente"
+            : "Conversa reaberta";
+      toast.success(label, {
+        action: {
+          label: "Desfazer",
+          onClick: () => void applyStatus(conversation.id, previous),
+        },
+      });
+    },
+    [conversation, applyStatus],
   );
 
   const handleArchive = useCallback(async () => {
@@ -607,9 +632,25 @@ export function MessageThread({
       toast.error(t("inbox.archiveFailed"));
       return;
     }
-    toast.success(t("inbox.archived"));
+    const archivedId = conversation.id;
+    toast.success(t("inbox.archived"), {
+      action: {
+        label: "Desfazer",
+        onClick: () => {
+          void (async () => {
+            const undoClient = createClient();
+            await undoClient
+              .from("conversations")
+              .update({ archived_at: null })
+              .eq("id", archivedId);
+            // Parent dropped it from the list; resync brings it back.
+            onRefresh?.();
+          })();
+        },
+      },
+    });
     onConversationRemoved?.(conversation.id);
-  }, [conversation, onConversationRemoved, t]);
+  }, [conversation, onConversationRemoved, onRefresh, t]);
 
   const handleDelete = useCallback(async () => {
     if (!conversation) return;
@@ -811,7 +852,25 @@ export function MessageThread({
         return;
       }
 
+      const previousAgentId = conversation.assigned_agent_id ?? null;
       onAssignChange(conversation.id, agentId);
+      toast.success(agentId ? "Conversa atribuída" : "Atribuição removida", {
+        action: {
+          label: "Desfazer",
+          onClick: () => {
+            void (async () => {
+              const undoClient = createClient();
+              const { error: undoError } = await undoClient
+                .from("conversations")
+                .update({ assigned_agent_id: previousAgentId })
+                .eq("id", conversation.id);
+              if (!undoError) {
+                onAssignChange(conversation.id, previousAgentId);
+              }
+            })();
+          },
+        },
+      });
     },
     [conversation, onAssignChange],
   );
@@ -828,12 +887,28 @@ export function MessageThread({
         <div className="flex h-16 w-16 items-center justify-center rounded-full bg-slate-800">
           <MessageSquare className="h-8 w-8 text-slate-600" />
         </div>
-        <h3 className="mt-4 text-sm font-medium text-slate-400">
+        <h3 className="mt-4 text-sm font-medium text-slate-300">
           {t("inbox.noSelectedChat")}
         </h3>
-        <p className="mt-1 text-xs text-slate-600">
+        <p className="mt-1 max-w-sm px-4 text-center text-xs text-slate-500">
           {t("inbox.chooseConvToStart")}
         </p>
+        <dl className="mt-6 space-y-2 text-xs text-slate-500">
+          {[
+            ["j / k", "navegar entre conversas"],
+            ["/", "respostas rápidas no composer"],
+            ["Enter", "enviar mensagem"],
+          ].map(([keys, label]) => (
+            <div key={keys} className="flex items-center gap-3">
+              <dt>
+                <kbd className="rounded-md border border-slate-700 bg-slate-800 px-2 py-0.5 font-sans text-xs font-medium text-slate-300">
+                  {keys}
+                </kbd>
+              </dt>
+              <dd>{label}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
     );
   }
@@ -869,8 +944,9 @@ export function MessageThread({
             <button
               type="button"
               onClick={onBack}
-              aria-label="Back to conversations"
-              className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-md text-slate-300 hover:bg-slate-800 hover:text-white lg:hidden"
+              aria-label="Voltar para a lista de conversas"
+              title="Voltar"
+              className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-md text-slate-300 hover:bg-slate-800 hover:text-white lg:hidden"
             >
               <ArrowLeft className="h-5 w-5" />
             </button>
@@ -887,7 +963,7 @@ export function MessageThread({
           <Badge
             variant="outline"
             className={cn(
-              "ml-1 hidden gap-1 border-slate-700 text-[10px] sm:inline-flex sm:ml-2",
+              "ml-1 hidden gap-1 border-slate-700 text-xs sm:inline-flex sm:ml-2",
               sessionInfo.expired ? "text-red-400" : "text-primary"
             )}
           >
@@ -907,10 +983,10 @@ export function MessageThread({
               type="button"
               onClick={handleRefreshClick}
               disabled={isRefreshing}
-              aria-label="Refresh conversation"
-              title="Refresh"
+              aria-label="Atualizar conversa"
+              title="Atualizar conversa"
               className={cn(
-                "inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-800 hover:text-white disabled:opacity-60",
+                "inline-flex h-9 w-9 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-800 hover:text-white disabled:opacity-60",
               )}
             >
               <RefreshCw
@@ -921,8 +997,11 @@ export function MessageThread({
 
           {/* Status dropdown */}
           <DropdownMenu>
-            <DropdownMenuTrigger className={cn(
-                  "inline-flex items-center justify-center h-7 gap-1 px-2 text-xs rounded-md hover:bg-slate-800",
+            <DropdownMenuTrigger
+              aria-label={`Status da conversa: ${currentStatus ? getStatusLabel(currentStatus.value) : t("inbox.status")}. Alterar status`}
+              title="Alterar status da conversa"
+              className={cn(
+                  "inline-flex min-h-9 items-center justify-center gap-1 rounded-md px-2.5 text-xs hover:bg-slate-800",
                   currentStatus?.color ?? "text-slate-400"
                 )}>
                 {currentStatus ? getStatusLabel(currentStatus.value) : t("inbox.status")}
@@ -947,8 +1026,10 @@ export function MessageThread({
           {/* Assign dropdown */}
           <DropdownMenu>
             <DropdownMenuTrigger
+              aria-label={`Atribuição: ${assignLabel}. Alterar responsável`}
+              title="Alterar responsável pela conversa"
               className={cn(
-                "inline-flex items-center justify-center h-7 gap-1 px-2 text-xs rounded-md hover:bg-slate-800",
+                "inline-flex min-h-9 min-w-9 items-center justify-center gap-1 rounded-md px-2.5 text-xs hover:bg-slate-800",
                 assignedAgentId ? "text-primary" : "text-slate-400"
               )}
             >
@@ -999,9 +1080,25 @@ export function MessageThread({
             </DropdownMenuContent>
           </DropdownMenu>
 
+          {onShowContact && (
+            <button
+              type="button"
+              onClick={onShowContact}
+              aria-label="Ver detalhes do contato"
+              title="Detalhes do contato"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800 hover:text-white lg:hidden"
+            >
+              <Info className="h-4 w-4" />
+            </button>
+          )}
+
           {/* Overflow: archive / delete */}
           <DropdownMenu>
-            <DropdownMenuTrigger className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800 hover:text-white">
+            <DropdownMenuTrigger
+              aria-label="Mais ações da conversa"
+              title="Mais ações da conversa"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800 hover:text-white"
+            >
               <MoreVertical className="h-4 w-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="border-slate-700 bg-slate-800">
@@ -1015,7 +1112,7 @@ export function MessageThread({
               <DropdownMenuSeparator className="bg-slate-700" />
               <DropdownMenuItem
                 onClick={() => setConfirmingDelete(true)}
-                variant="destructive"
+                className="text-sm text-slate-300 focus:text-red-300"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 {t("inbox.delete")}
@@ -1028,8 +1125,14 @@ export function MessageThread({
       {/* Messages Area */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4">
         {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+          <div className="space-y-3 py-4" aria-busy="true" aria-label="Carregando mensagens">
+            {["w-1/2", "w-2/5 ml-auto", "w-3/5", "w-1/3 ml-auto"].map((w, i) => (
+              <div
+                key={i}
+                aria-hidden
+                className={`h-10 animate-pulse rounded-2xl bg-slate-800/80 ${w}`}
+              />
+            ))}
           </div>
         ) : messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12">
@@ -1044,7 +1147,7 @@ export function MessageThread({
               <div key={group.date}>
                 {/* Date separator */}
                 <div className="mb-4 flex items-center justify-center">
-                  <span className="rounded-full bg-slate-800 px-3 py-1 text-[10px] font-medium text-slate-400">
+                  <span className="rounded-full bg-slate-800 px-3 py-1 text-xs font-medium text-slate-400">
                     {formatDateSeparator(group.date, t, dateLocale, locale)}
                   </span>
                 </div>
@@ -1175,6 +1278,7 @@ export function MessageThread({
 
       {/* Composer */}
       <MessageComposer
+        key={conversation.id}
         conversationId={conversation.id}
         sessionExpired={sessionInfo.expired}
         onSend={handleSend}

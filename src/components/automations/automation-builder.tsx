@@ -77,25 +77,25 @@ export interface BuilderInitial {
 interface StepMeta {
   label: string
   icon: typeof Zap
-  /** Left-border accent color per spec. */
+  /** Cor da borda do cartão do passo. */
   border: string
 }
 
 function getStepMeta(type: AutomationStepType, t: (key: string) => string): StepMeta {
   const meta: Record<AutomationStepType, StepMeta> = {
-    send_message: { label: t("automations.stepMessage"), icon: MessageSquare, border: "border-l-primary" },
-    send_template: { label: t("automations.stepMeta.send_template"), icon: FileText, border: "border-l-primary" },
-    add_tag: { label: t("automations.stepMeta.add_tag"), icon: Tag, border: "border-l-primary" },
-    remove_tag: { label: t("automations.stepMeta.remove_tag"), icon: TagIcon, border: "border-l-primary" },
-    assign_conversation: { label: t("automations.stepMeta.assign_conversation"), icon: UserCheck, border: "border-l-primary" },
-    update_contact_field: { label: t("automations.stepMeta.update_contact_field"), icon: PencilLine, border: "border-l-primary" },
-    create_deal: { label: t("automations.stepMeta.create_deal"), icon: Briefcase, border: "border-l-primary" },
-    wait: { label: t("automations.stepMeta.wait"), icon: Hourglass, border: "border-l-slate-500" },
-    condition: { label: t("automations.stepMeta.condition"), icon: GitBranch, border: "border-l-amber-500" },
-    send_webhook: { label: t("automations.stepMeta.send_webhook"), icon: Webhook, border: "border-l-primary" },
-    send_email: { label: t("automations.stepMeta.send_email"), icon: Mail, border: "border-l-primary" },
-    create_coupon: { label: t("automations.stepMeta.create_coupon"), icon: Ticket, border: "border-l-primary" },
-    close_conversation: { label: t("automations.stepMeta.close_conversation"), icon: CircleSlash, border: "border-l-primary" },
+    send_message: { label: t("automations.stepMessage"), icon: MessageSquare, border: "border-primary/40" },
+    send_template: { label: t("automations.stepMeta.send_template"), icon: FileText, border: "border-primary/40" },
+    add_tag: { label: t("automations.stepMeta.add_tag"), icon: Tag, border: "border-primary/40" },
+    remove_tag: { label: t("automations.stepMeta.remove_tag"), icon: TagIcon, border: "border-primary/40" },
+    assign_conversation: { label: t("automations.stepMeta.assign_conversation"), icon: UserCheck, border: "border-primary/40" },
+    update_contact_field: { label: t("automations.stepMeta.update_contact_field"), icon: PencilLine, border: "border-primary/40" },
+    create_deal: { label: t("automations.stepMeta.create_deal"), icon: Briefcase, border: "border-primary/40" },
+    wait: { label: t("automations.stepMeta.wait"), icon: Hourglass, border: "border-slate-600" },
+    condition: { label: t("automations.stepMeta.condition"), icon: GitBranch, border: "border-amber-500/50" },
+    send_webhook: { label: t("automations.stepMeta.send_webhook"), icon: Webhook, border: "border-primary/40" },
+    send_email: { label: t("automations.stepMeta.send_email"), icon: Mail, border: "border-primary/40" },
+    create_coupon: { label: t("automations.stepMeta.create_coupon"), icon: Ticket, border: "border-primary/40" },
+    close_conversation: { label: t("automations.stepMeta.close_conversation"), icon: CircleSlash, border: "border-primary/40" },
   }
   return meta[type]
 }
@@ -366,7 +366,7 @@ function TriggerCard({
   const TRIGGER_OPTIONS = getTriggerOptions(t)
   return (
     <div className="z-10 w-full max-w-[320px] sm:w-80">
-      <div className="rounded-lg border border-slate-800 border-l-4 border-l-blue-500 bg-slate-900 shadow-lg">
+      <div className="rounded-lg border border-blue-500/40 bg-slate-900 shadow-lg">
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
@@ -376,7 +376,7 @@ function TriggerCard({
             <Zap className="h-4 w-4" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-[11px] uppercase tracking-wide text-blue-300">{t("automations.builder.trigger")}</div>
+            <div className="text-xs uppercase tracking-wide text-blue-300">{t("automations.builder.trigger")}</div>
             <div className="truncate text-sm font-medium text-white">
               {TRIGGER_OPTIONS.find((o) => o.value === type)?.label ?? type}
             </div>
@@ -402,7 +402,7 @@ function TriggerCard({
                   </option>
                 ))}
               </select>
-              <p className="mt-1 text-[11px] text-slate-500">
+              <p className="mt-1 text-xs text-slate-500">
                 {TRIGGER_OPTIONS.find((o) => o.value === type)?.hint}
               </p>
             </div>
@@ -424,7 +424,7 @@ function TriggerCard({
             )}
             {type === "recency_reached" && (
               <div className="space-y-2">
-                <p className="text-[11px] text-slate-500">{t("automations.builder.recencyHelp")}</p>
+                <p className="text-xs text-slate-500">{t("automations.builder.recencyHelp")}</p>
                 <div className="grid grid-cols-2 gap-2">
                   {(
                     [
@@ -435,7 +435,7 @@ function TriggerCard({
                     ] as const
                   ).map(([key, label, fallback]) => (
                     <div key={key}>
-                      <p className="mb-1 text-[11px] text-slate-400">{t(`automations.builder.${label}`)}</p>
+                      <p className="mb-1 text-xs text-slate-400">{t(`automations.builder.${label}`)}</p>
                       <Input
                         type="number"
                         min={0}
@@ -454,18 +454,180 @@ function TriggerCard({
               </div>
             )}
             {type === "time_based" && (
-              <Input
-                placeholder={t("automations.builder.cronPlaceholder")}
-                value={(config.schedule as string) ?? ""}
-                onChange={(e) =>
-                  onConfigChange({ ...config, schedule: e.target.value })
+              <ScheduleConfig
+                schedule={(config.schedule as string) ?? ""}
+                onChange={(schedule) =>
+                  onConfigChange({ ...config, schedule })
                 }
-                className="bg-slate-800 text-white"
               />
             )}
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+const WEEK_DAYS = [
+  { value: 0, short: "Dom", long: "domingo" },
+  { value: 1, short: "Seg", long: "segunda" },
+  { value: 2, short: "Ter", long: "terça" },
+  { value: 3, short: "Qua", long: "quarta" },
+  { value: 4, short: "Qui", long: "quinta" },
+  { value: 5, short: "Sex", long: "sexta" },
+  { value: 6, short: "Sáb", long: "sábado" },
+] as const
+
+/**
+ * F25 — agendamento em linguagem natural: dias da semana + hora
+ * geram a expressão cron que o engine já espera ("m h * * dow").
+ * Expressões fora desse formato (criadas à mão) continuam editáveis
+ * no campo avançado, sem serem reescritas.
+ */
+function parseSimpleCron(schedule: string): { days: number[]; time: string } | null {
+  const parts = schedule.trim().split(/\s+/)
+  if (parts.length !== 5) return null
+  const [minute, hour, dom, month, dow] = parts
+  if (dom !== "*" || month !== "*") return null
+  if (!/^\d{1,2}$/.test(minute) || !/^\d{1,2}$/.test(hour)) return null
+  const h = Number(hour)
+  const m = Number(minute)
+  if (h > 23 || m > 59) return null
+  let days: number[]
+  if (dow === "*") {
+    days = [0, 1, 2, 3, 4, 5, 6]
+  } else if (/^[0-7](,[0-7])*$/.test(dow)) {
+    days = [...new Set(dow.split(",").map((d) => Number(d) % 7))].sort()
+  } else if (/^[0-7]-[0-7]$/.test(dow)) {
+    const [a, b] = dow.split("-").map(Number)
+    if (a > b) return null
+    days = Array.from({ length: b - a + 1 }, (_, i) => (a + i) % 7)
+  } else {
+    return null
+  }
+  const time = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`
+  return { days, time }
+}
+
+function buildCron(days: number[], time: string): string {
+  const [h, m] = time.split(":").map(Number)
+  const dow = days.length === 7 ? "*" : [...days].sort().join(",")
+  return `${m} ${h} * * ${dow}`
+}
+
+function describeSchedule(days: number[], time: string): string {
+  if (days.length === 7) return `Todos os dias às ${time}`
+  const names = WEEK_DAYS.filter((d) => days.includes(d.value)).map(
+    (d) => d.long,
+  )
+  const list =
+    names.length > 1
+      ? `${names.slice(0, -1).join(", ")} e ${names[names.length - 1]}`
+      : names[0]
+  return `Toda ${list} às ${time}`
+}
+
+function ScheduleConfig({
+  schedule,
+  onChange,
+}: {
+  schedule: string
+  onChange: (schedule: string) => void
+}) {
+  const parsed = parseSimpleCron(schedule)
+  // Sem agendamento ainda: começa seg–sex 09:00 ao primeiro toque.
+  const days = parsed?.days ?? [1, 2, 3, 4, 5]
+  const time = parsed?.time ?? "09:00"
+
+  if (schedule && !parsed) {
+    return (
+      <div className="space-y-2">
+        <p className="text-xs text-slate-400">
+          Agendamento avançado (expressão cron). Edite com cuidado ou
+          volte para dias e hora.
+        </p>
+        <Input
+          aria-label="Expressão cron do agendamento"
+          value={schedule}
+          onChange={(e) => onChange(e.target.value)}
+          className="bg-slate-800 font-mono text-white"
+        />
+        <button
+          type="button"
+          onClick={() => onChange(buildCron(days, time))}
+          className="min-h-10 text-sm text-primary hover:underline"
+        >
+          Usar dias da semana e hora
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-2">
+      <div
+        className="flex flex-wrap gap-1"
+        role="group"
+        aria-label="Dias da semana do agendamento"
+      >
+        {WEEK_DAYS.map((day) => {
+          const active = days.includes(day.value)
+          return (
+            <button
+              key={day.value}
+              type="button"
+              aria-pressed={active}
+              aria-label={day.long}
+              onClick={() => {
+                const next = active
+                  ? days.filter((d) => d !== day.value)
+                  : [...days, day.value]
+                if (next.length === 0) return
+                onChange(buildCron(next, time))
+              }}
+              className={cn(
+                "h-10 min-w-10 rounded-md border px-2 text-sm font-medium transition-colors",
+                active
+                  ? "border-primary bg-primary/15 text-primary"
+                  : "border-slate-700 bg-slate-800 text-slate-400 hover:text-white",
+              )}
+            >
+              {day.short}
+            </button>
+          )
+        })}
+      </div>
+      <div className="flex items-center gap-2">
+        <label htmlFor="automation-schedule-time" className="text-sm text-slate-400">
+          Às
+        </label>
+        <Input
+          id="automation-schedule-time"
+          type="time"
+          value={time}
+          onChange={(e) => {
+            if (e.target.value) onChange(buildCron(days, e.target.value))
+          }}
+          className="w-32 bg-slate-800 text-white"
+        />
+      </div>
+      <p className="text-sm text-slate-300" aria-live="polite">
+        {schedule
+          ? describeSchedule(days, time)
+          : "Escolha os dias e a hora para ativar o agendamento."}
+      </p>
+      <details>
+        <summary className="cursor-pointer text-xs text-slate-500">
+          Expressão avançada (cron)
+        </summary>
+        <Input
+          aria-label="Expressão cron do agendamento"
+          value={schedule}
+          placeholder="0 9 * * 1-5"
+          onChange={(e) => onChange(e.target.value)}
+          className="mt-1 bg-slate-800 font-mono text-white"
+        />
+      </details>
     </div>
   )
 }
@@ -606,7 +768,7 @@ function StepRenderer({
       <div className={cn("z-10 flex flex-col", width)}>
         <div
           className={cn(
-            "rounded-lg border border-slate-800 border-l-4 bg-slate-900 shadow-lg",
+            "rounded-lg border bg-slate-900 shadow-lg",
             meta.border,
           )}
         >
@@ -620,7 +782,7 @@ function StepRenderer({
               <Icon className="h-4 w-4" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-[11px] uppercase tracking-wide text-slate-400">
+              <div className="text-xs uppercase tracking-wide text-slate-400">
                 {isCondition
                   ? t("automations.stepCondition")
                   : step.step_type === "wait"
@@ -628,7 +790,7 @@ function StepRenderer({
                   : t("automations.stepAction")}
               </div>
               <div className="truncate text-sm font-medium text-white">{meta.label}</div>
-              <div className="truncate text-[11px] text-slate-500">{previewFor(step, t)}</div>
+              <div className="truncate text-xs text-slate-500">{previewFor(step, t)}</div>
             </div>
             <ChevronDown
               className={cn("h-4 w-4 text-slate-400 transition-transform", expanded && "rotate-180")}
@@ -662,9 +824,10 @@ function StepRenderer({
                   </Button>
                 </div>
                 <Button
-                  variant="destructive"
+                  variant="ghost"
                   size="sm"
                   onClick={() => props.deleteStepAt(path)}
+                  className="text-slate-500 hover:bg-red-500/10 hover:text-red-300"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   {t("automations.builder.deleteButton")}
@@ -734,7 +897,7 @@ function BranchColumn({
 }) {
   return (
     <div className="flex flex-col items-center">
-      <div className={cn("mb-2 text-[11px] font-semibold uppercase", color)}>{label}</div>
+      <div className={cn("mb-2 text-xs font-semibold uppercase", color)}>{label}</div>
       {children}
     </div>
   )
@@ -748,7 +911,7 @@ function AddButton({ onPick }: { onPick: (t: AutomationStepType) => void }) {
       <div className="h-4 w-[2px] bg-slate-700" aria-hidden />
       <DropdownMenu>
         <DropdownMenuTrigger
-          className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-dashed border-slate-700 bg-slate-950 text-slate-400 transition-colors hover:border-primary hover:bg-primary/10 hover:text-primary data-[popup-open]:border-primary data-[popup-open]:bg-primary/20 data-[popup-open]:text-primary"
+          className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-dashed border-slate-700 bg-slate-950 text-slate-400 transition-colors hover:border-primary hover:bg-primary/10 hover:text-primary data-[popup-open]:border-primary data-[popup-open]:bg-primary/20 data-[popup-open]:text-primary"
           aria-label={t("automations.builder.addStepLabel")}
         >
           <Plus className="h-4 w-4" />

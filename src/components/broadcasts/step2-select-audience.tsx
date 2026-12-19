@@ -26,7 +26,8 @@ interface CustomFieldFilter {
 }
 
 interface AudienceConfig {
-  type: AudienceType;
+  /** null = nothing chosen yet; there is no default audience (F24). */
+  type: AudienceType | null;
   tagIds?: string[];
   customField?: CustomFieldFilter;
   csvContacts?: { phone: string; name?: string }[];
@@ -250,6 +251,19 @@ export function Step2SelectAudience({
         <p className="mt-1 text-sm text-slate-400">
           {t('broadcasts.step2Desc')}
         </p>
+        {audience.type === null && (
+          <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
+            Nenhum público selecionado. Escolha uma opção abaixo — o disparo
+            nunca vai para todos os contatos por padrão.
+          </p>
+        )}
+        {audience.type === 'all' && (
+          <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
+            Você escolheu todos os contatos. Confirme que todos consentiram
+            em receber mensagens e use a lista de exclusão abaixo para quem
+            pediu para sair (opt-out).
+          </p>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -259,6 +273,8 @@ export function Step2SelectAudience({
           return (
             <button
               key={option.type}
+              type="button"
+              aria-pressed={isSelected}
               onClick={() =>
                 onUpdate({
                   ...audience,
@@ -316,8 +332,10 @@ export function Step2SelectAudience({
                 return (
                   <button
                     key={tag.id}
+                    type="button"
+                    aria-pressed={!!isSelected}
                     onClick={() => toggleTag(tag.id)}
-                    className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium transition-all ${
+                    className={`inline-flex min-h-9 items-center rounded-full border px-3 py-1 text-xs font-medium transition-all ${
                       isSelected
                         ? 'border-primary/30 bg-primary/10 text-primary'
                         : 'border-slate-700 bg-slate-800 text-slate-300 hover:border-slate-600'
@@ -404,8 +422,11 @@ export function Step2SelectAudience({
               return (
                 <button
                   key={tag.id}
+                  type="button"
+                  aria-pressed={!!isExcluded}
+                  aria-label={`Excluir tag ${tag.name} do público`}
                   onClick={() => toggleExcludeTag(tag.id)}
-                  className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium transition-all ${
+                  className={`inline-flex min-h-9 items-center rounded-full border px-3 py-1 text-xs font-medium transition-all ${
                     isExcluded
                       ? 'border-red-500/30 bg-red-500/10 text-red-300'
                       : 'border-slate-700 bg-slate-800 text-slate-300 hover:border-slate-600'
@@ -424,7 +445,10 @@ export function Step2SelectAudience({
       </div>
 
       {/* Audience Summary */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
+      <div
+        className="rounded-xl border border-slate-800 bg-slate-900/50 p-4"
+        aria-live="polite"
+      >
         <p className="mb-2 text-sm font-medium text-white">{t('broadcasts.audienceSummaryLabel')}</p>
         {loadingCount ? (
           <div className="flex items-center gap-2">
@@ -435,7 +459,7 @@ export function Step2SelectAudience({
           <div className="flex items-center gap-2">
             <Users className="h-4 w-4 text-primary" />
             <span className="text-sm text-white">
-              {estimatedCount.toLocaleString()}
+              {estimatedCount.toLocaleString('pt-BR')}
             </span>
             <span className="text-xs text-slate-400">{t('broadcasts.estimatedRecipients')}</span>
           </div>

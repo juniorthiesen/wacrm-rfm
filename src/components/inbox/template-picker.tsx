@@ -176,11 +176,11 @@ export function TemplatePicker({
                         <p className="truncate text-sm font-medium text-white">
                           {t.name}
                         </p>
-                        <Badge className="border border-primary/30 bg-primary/20 text-[10px] text-primary">
+                        <Badge className="border border-primary/30 bg-primary/20 text-xs text-primary">
                           {t.category}
                         </Badge>
                         {t.language && (
-                          <span className="text-[10px] uppercase text-slate-500">
+                          <span className="text-xs uppercase text-slate-500">
                             {t.language}
                           </span>
                         )}

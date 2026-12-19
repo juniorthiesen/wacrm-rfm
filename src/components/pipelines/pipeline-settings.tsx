@@ -334,9 +334,9 @@ export function PipelineSettings({
 
             <DialogFooter className="border-slate-700 bg-slate-900/50">
               <Button
-                variant="destructive"
+                variant="ghost"
                 onClick={() => setShowDeleteConfirm(true)}
-                className="mr-auto bg-red-600 hover:bg-red-700"
+                className="mr-auto text-slate-500 hover:bg-red-500/10 hover:text-red-300"
               >
                 {t("pipelines.deletePipeline")}
               </Button>
@@ -395,7 +395,7 @@ function SortableStageRow({
         type="button"
         {...attributes}
         {...listeners}
-        className="cursor-grab touch-none text-slate-500 hover:text-slate-300 active:cursor-grabbing"
+        className="flex h-10 w-8 shrink-0 cursor-grab touch-none items-center justify-center text-slate-500 hover:text-slate-300 active:cursor-grabbing"
         aria-label={t("pipelines.dragToReorder")}
       >
         <GripVertical className="h-4 w-4" />
@@ -408,11 +408,12 @@ function SortableStageRow({
       />
       <Button
         variant="ghost"
-        size="icon-xs"
+        size="icon"
         onClick={onRemove}
-        className="text-slate-400 hover:text-red-400"
+        aria-label={`Remover etapa ${stage.name}`}
+        className="h-10 w-10 text-slate-500 hover:bg-red-500/10 hover:text-red-300"
       >
-        <Trash2 className="h-3 w-3" />
+        <Trash2 className="h-4 w-4" />
       </Button>
     </div>
   );

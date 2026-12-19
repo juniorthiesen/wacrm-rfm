@@ -32,7 +32,7 @@ export function ReplyQuote({
       )}
     >
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[11px] font-medium text-primary">
+        <div className="truncate text-xs font-medium text-primary">
           {authorLabel}
         </div>
         <div className="truncate text-xs text-slate-200/80">{preview}</div>
@@ -41,8 +41,9 @@ export function ReplyQuote({
         <button
           type="button"
           onClick={onDismiss}
-          aria-label="Cancel reply"
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-700 hover:text-white"
+          aria-label="Cancelar resposta"
+          title="Cancelar resposta"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-700 hover:text-white"
         >
           <X className="h-3.5 w-3.5" />
         </button>
@@ -56,18 +57,18 @@ export function buildReplyPreview(message: Message): string {
   if (message.content_text) return message.content_text;
   switch (message.content_type) {
     case "image":
-      return "[Image]";
+      return "[Imagem]";
     case "video":
-      return "[Video]";
+      return "[Vídeo]";
     case "audio":
-      return "[Audio]";
+      return "[Áudio]";
     case "document":
-      return "[Document]";
+      return "[Documento]";
     case "location":
-      return "[Location]";
+      return "[Localização]";
     case "template":
-      return "[Template]";
+      return "[Modelo]";
     default:
-      return "[Message]";
+      return "[Mensagem]";
   }
 }

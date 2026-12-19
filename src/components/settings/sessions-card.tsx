@@ -7,6 +7,7 @@ import { Loader2, LogOut } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/use-translation';
+import { mapAuthError } from '@/lib/auth-errors';
 import {
   Card,
   CardContent,
@@ -25,7 +26,7 @@ import {
 
 export function SessionsCard() {
   const supabase = createClient();
-  const { t } = useTranslation();
+  const { locale, t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
@@ -37,13 +38,12 @@ export function SessionsCard() {
       // triggers the usual redirect.
       const { error } = await supabase.auth.signOut({ scope: 'global' });
       if (error) {
-        toast.error(`${t('settings.sessions.errorSignOut')} ${error.message}`);
+        toast.error(`${t('settings.sessions.errorSignOut')} ${mapAuthError(error, locale)}`);
         return;
       }
       window.location.href = '/login';
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unknown error';
-      toast.error(msg);
+      toast.error(mapAuthError(err, locale));
     } finally {
       setSigningOut(false);
     }

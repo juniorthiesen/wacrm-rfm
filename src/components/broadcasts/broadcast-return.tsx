@@ -168,7 +168,7 @@ export function BroadcastReturn({
             )}
           </div>
 
-          <p className="mt-3 text-[11px] leading-relaxed text-slate-600">
+          <p className="mt-3 text-xs leading-relaxed text-slate-600">
             Atribuição: pedidos pagos feitos por quem recebeu, em até{' '}
             {perf.window_days} dias após o envio. Recompra de reativação leva dias —
             o número cresce ao longo da janela.
@@ -192,7 +192,7 @@ function Metric({
 }) {
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-      <p className="text-[11px] uppercase tracking-wider text-slate-500">{label}</p>
+      <p className="text-xs uppercase tracking-wider text-slate-500">{label}</p>
       <p
         className={`mt-1 text-lg font-bold tabular-nums ${
           highlight ? 'text-primary' : 'text-white'
@@ -200,7 +200,7 @@ function Metric({
       >
         {value}
       </p>
-      <p className="mt-0.5 text-[11px] text-slate-500">{sub}</p>
+      <p className="mt-0.5 text-xs text-slate-500">{sub}</p>
     </div>
   );
 }
