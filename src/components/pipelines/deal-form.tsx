@@ -455,7 +455,7 @@ export function DealForm({
                       type="button"
                       onClick={() => setConfirmDelete(false)}
                       disabled={deleting}
-                      className="rounded px-2 py-1 text-slate-300 hover:bg-slate-800"
+                      className="min-h-10 rounded px-3 py-1 text-slate-300 hover:bg-slate-800"
                     >
                       {t("common.cancel")}
                     </button>
@@ -463,7 +463,7 @@ export function DealForm({
                       type="button"
                       onClick={handleDelete}
                       disabled={deleting}
-                      className="rounded bg-red-600 px-2 py-1 font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                      className="min-h-10 rounded bg-red-600 px-3 py-1 font-medium text-white hover:bg-red-700 disabled:opacity-50"
                     >
                       {deleting ? t("common.deleting") : t("common.confirm")}
                     </button>
@@ -473,7 +473,7 @@ export function DealForm({
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(true)}
-                  className="mt-3 flex w-full items-center justify-center gap-1 text-xs text-red-400 hover:text-red-300"
+                  className="mt-3 flex min-h-10 w-full items-center justify-center gap-1 text-sm text-slate-500 hover:text-red-300"
                 >
                   <Trash2 className="h-3 w-3" />
                   {t("pipelines.deleteDeal")}

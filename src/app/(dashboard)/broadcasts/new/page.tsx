@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { toast } from 'sonner';
@@ -13,21 +13,25 @@ import { useBroadcastSending } from '@/hooks/use-broadcast-sending';
 import { Check } from 'lucide-react';
 
 const steps = [
-  { label: 'Template', key: 'template' },
-  { label: 'Audience', key: 'audience' },
-  { label: 'Personalize', key: 'personalize' },
-  { label: 'Send', key: 'send' },
+  { label: 'Modelo', key: 'template' },
+  { label: 'Público', key: 'audience' },
+  { label: 'Personalizar', key: 'personalize' },
+  { label: 'Enviar', key: 'send' },
 ] as const;
 
-export default function NewBroadcastPage() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const { createAndSendBroadcast, isProcessing, progress } = useBroadcastSending();
+/**
+ * Resumable wizard draft (F24) — localStorage only, no migration.
+ * CSV audiences above the cap are not persisted (storage quota); the
+ * operator re-imports those, everything else resumes where it stopped.
+ */
+const WIZARD_DRAFT_KEY = 'wacrm:broadcast-wizard-draft';
+const MAX_PERSISTED_CSV_CONTACTS = 500;
 
-  const [currentStep, setCurrentStep] = useState(0);
-  const [template, setTemplate] = useState<MessageTemplate | null>(null);
-  const [audience, setAudience] = useState<{
-    type: 'all' | 'tags' | 'custom_field' | 'csv';
+interface WizardDraft {
+  currentStep: number;
+  template: MessageTemplate | null;
+  audience: {
+    type: 'all' | 'tags' | 'custom_field' | 'csv' | null;
     tagIds?: string[];
     customField?: {
       fieldId: string;
@@ -36,11 +40,125 @@ export default function NewBroadcastPage() {
     };
     csvContacts?: { phone: string; name?: string }[];
     excludeTagIds?: string[];
-  }>({ type: 'all' });
+  };
+  variables: Record<
+    string,
+    { type: 'static' | 'field' | 'custom_field'; value: string }
+  >;
+  name: string;
+  savedAt: string;
+}
+
+function clearWizardDraft() {
+  try {
+    window.localStorage.removeItem(WIZARD_DRAFT_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export default function NewBroadcastPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { createAndSendBroadcast, isProcessing, progress } = useBroadcastSending();
+
+  const [currentStep, setCurrentStep] = useState(0);
+  const [template, setTemplate] = useState<MessageTemplate | null>(null);
+  // No default audience (F24): 'all contacts' must be an explicit
+  // choice, never the pre-selected state of a fresh wizard.
+  const [audience, setAudience] = useState<{
+    type: 'all' | 'tags' | 'custom_field' | 'csv' | null;
+    tagIds?: string[];
+    customField?: {
+      fieldId: string;
+      operator: 'is' | 'is_not' | 'contains';
+      value: string;
+    };
+    csvContacts?: { phone: string; name?: string }[];
+    excludeTagIds?: string[];
+  }>({ type: null });
   const [variables, setVariables] = useState<
     Record<string, { type: 'static' | 'field' | 'custom_field'; value: string }>
   >({});
   const [name, setName] = useState('');
+  const [draftRestoredAt, setDraftRestoredAt] = useState<string | null>(null);
+  const draftHydratedRef = useRef(false);
+
+  // Restore a previous wizard draft (unless this is a retargeting
+  // redirect, which carries its own explicit audience).
+  useEffect(() => {
+    if (searchParams.get('retarget')) {
+      draftHydratedRef.current = true;
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(WIZARD_DRAFT_KEY);
+      if (raw) {
+        const draft = JSON.parse(raw) as WizardDraft;
+        if (draft && typeof draft === 'object' && draft.audience) {
+          setCurrentStep(
+            Math.min(Math.max(draft.currentStep ?? 0, 0), steps.length - 1),
+          );
+          setTemplate(draft.template ?? null);
+          setAudience(draft.audience);
+          setVariables(draft.variables ?? {});
+          setName(draft.name ?? '');
+          setDraftRestoredAt(draft.savedAt ?? null);
+        }
+      }
+    } catch {
+      // Corrupt draft — start clean rather than crash the wizard.
+    } finally {
+      draftHydratedRef.current = true;
+    }
+    // Mount-only restore.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Persist every change so leaving/refreshing resumes the wizard.
+  useEffect(() => {
+    if (!draftHydratedRef.current) return;
+    // A pristine wizard is not a draft: don't persist it (and don't
+    // greet the next visit with a "restored" empty wizard).
+    const pristine =
+      currentStep === 0 &&
+      !template &&
+      audience.type === null &&
+      !name.trim() &&
+      Object.keys(variables).length === 0;
+    if (pristine) {
+      clearWizardDraft();
+      return;
+    }
+    const csvContacts =
+      audience.csvContacts &&
+      audience.csvContacts.length <= MAX_PERSISTED_CSV_CONTACTS
+        ? audience.csvContacts
+        : undefined;
+    const draft: WizardDraft = {
+      currentStep,
+      template,
+      audience: { ...audience, csvContacts },
+      variables,
+      name,
+      savedAt: new Date().toISOString(),
+    };
+    try {
+      window.localStorage.setItem(WIZARD_DRAFT_KEY, JSON.stringify(draft));
+    } catch {
+      // Quota — wizard keeps working, just without resume.
+    }
+  }, [currentStep, template, audience, variables, name]);
+
+  function discardWizardDraft() {
+    clearWizardDraft();
+    setDraftRestoredAt(null);
+    setCurrentStep(0);
+    setTemplate(null);
+    setAudience({ type: null });
+    setVariables({});
+    setName('');
+  }
 
   // Pre-fill audience from a retargeting redirect (broadcast detail page).
   // The retarget key is stored in sessionStorage by BroadcastRetargeting
@@ -193,7 +311,10 @@ export default function NewBroadcastPage() {
   }, [searchParams]);
 
   async function handleSend() {
-    if (!template) return;
+    if (!template || !audience.type) {
+      toast.error('Escolha um público antes de enviar.');
+      return;
+    }
 
     try {
       const broadcastId = await createAndSendBroadcast({
@@ -208,11 +329,12 @@ export default function NewBroadcastPage() {
         },
         variables,
       });
+      clearWizardDraft();
       router.push(`/broadcasts/${broadcastId}`);
     } catch (err) {
       // Previously swallowed with console.error — the wizard would
       // just no-op, leaving the user confused. Surface the reason.
-      const message = err instanceof Error ? err.message : 'Broadcast failed';
+      const message = err instanceof Error ? err.message : 'Falha ao enviar o disparo';
       console.error('Broadcast failed:', err);
       toast.error(message);
     }
@@ -229,7 +351,11 @@ export default function NewBroadcastPage() {
    */
   async function handleSaveDraft() {
     if (!template || !name.trim()) {
-      toast.error('Give the broadcast a name before saving a draft.');
+      toast.error('Dê um nome ao disparo antes de salvar o rascunho.');
+      return;
+    }
+    if (!audience.type) {
+      toast.error('Escolha um público antes de salvar o rascunho.');
       return;
     }
     const supabase = createClient();
@@ -238,7 +364,7 @@ export default function NewBroadcastPage() {
     } = await supabase.auth.getSession();
     const user = session?.user;
     if (!user) {
-      toast.error('Not signed in.');
+      toast.error('Sessão expirada. Faça login novamente.');
       return;
     }
 
@@ -262,10 +388,11 @@ export default function NewBroadcastPage() {
     });
 
     if (error) {
-      toast.error(`Failed to save draft: ${error.message}`);
+      toast.error(`Não foi possível salvar o rascunho: ${error.message}`);
       return;
     }
-    toast.success('Draft saved');
+    toast.success('Rascunho salvo');
+    clearWizardDraft();
     router.push('/broadcasts');
   }
 
@@ -273,11 +400,29 @@ export default function NewBroadcastPage() {
     <div className="mx-auto max-w-3xl space-y-8">
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-bold text-white">New Broadcast</h1>
+        <h1 className="text-2xl font-bold text-white">Novo disparo</h1>
         <p className="mt-1 text-sm text-slate-400">
-          Create and send a broadcast message to your contacts.
+          Monte e envie uma mensagem de modelo para um público escolhido por
+          você — nada vai para todos os contatos por padrão.
         </p>
       </div>
+
+      {draftRestoredAt && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3">
+          <p className="text-sm text-slate-200">
+            Rascunho restaurado de{' '}
+            {new Date(draftRestoredAt).toLocaleString('pt-BR')} — continue de
+            onde parou.
+          </p>
+          <button
+            type="button"
+            onClick={discardWizardDraft}
+            className="min-h-9 rounded-md px-3 text-sm font-medium text-slate-300 underline-offset-2 hover:text-white hover:underline"
+          >
+            Descartar e começar do zero
+          </button>
+        </div>
+      )}
 
       {/* Step Indicator */}
       <div className="flex items-center justify-between">

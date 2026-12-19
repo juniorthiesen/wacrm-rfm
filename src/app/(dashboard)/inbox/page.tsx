@@ -11,6 +11,11 @@ import { MessageThread } from "@/components/inbox/message-thread";
 import { ContactSidebar } from "@/components/inbox/contact-sidebar";
 import { toast } from "sonner";
 import { WifiOff } from "lucide-react";
+import {
+  Sheet,
+  SheetContent,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
 export default function InboxPage() {
@@ -40,6 +45,9 @@ export default function InboxPage() {
    * once on conversationId-change as usual.
    */
   const [resyncToken, setResyncToken] = useState(0);
+  const [contactSheetOpen, setContactSheetOpen] = useState(false);
+  // Screen-reader announcement for realtime arrivals (F30).
+  const [liveAnnouncement, setLiveAnnouncement] = useState("");
 
   // Fire the deep-link auto-select exactly once per URL — subsequent
   // list refreshes (realtime, manual refetch) must not snap the user
@@ -154,6 +162,14 @@ export default function InboxPage() {
       const newMsg = event.new;
 
       if (event.eventType === "INSERT") {
+        if (newMsg.sender_type === "customer") {
+          const preview = (newMsg.content_text ?? "").trim().slice(0, 80);
+          setLiveAnnouncement(
+            preview
+              ? `Nova mensagem recebida: ${preview}`
+              : "Nova mensagem recebida",
+          );
+        }
         // Add to messages if it belongs to active conversation
         if (
           activeConversation &&
@@ -551,13 +567,13 @@ export default function InboxPage() {
         </div>
       )}
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex min-w-0 flex-1 overflow-hidden">
         {/* Left panel: Conversation list.
             Hidden on mobile when a conversation is selected so the
             thread can occupy the full width. Always visible on lg+. */}
         <div
           className={cn(
-            "flex h-full flex-1 lg:flex-none",
+            "flex h-full min-w-0 flex-1 lg:flex-none lg:shrink-0",
             hasActiveConv ? "hidden lg:flex" : "flex",
           )}
         >
@@ -577,7 +593,9 @@ export default function InboxPage() {
             (shows its own empty-state if no thread is picked yet). */}
         <div
           className={cn(
-            "flex h-full flex-1 lg:flex",
+            // min-w-0 is the V1 fix: without it the thread's min-content
+            // width pushed the contact panel off the right edge.
+            "flex h-full min-w-0 flex-1 lg:flex",
             hasActiveConv ? "flex" : "hidden lg:flex",
           )}
         >
@@ -594,14 +612,32 @@ export default function InboxPage() {
             onBack={handleCloseConversation}
             resyncToken={resyncToken}
             onRefresh={handleManualRefresh}
+            onShowContact={() => setContactSheetOpen(true)}
           />
         </div>
 
         {/* Right panel: Contact sidebar — desktop only. */}
-        <div className="hidden lg:block">
+        <div className="hidden shrink-0 lg:block">
           <ContactSidebar contact={activeContact} />
         </div>
       </div>
+
+      {/* Realtime announcements for assistive tech (F30) */}
+      <div aria-live="polite" role="status" className="sr-only">
+        {liveAnnouncement}
+      </div>
+
+      {/* Contact details on mobile/tablet (F18) — same sidebar content
+          as the desktop panel, in a sheet instead of being unreachable. */}
+      <Sheet open={contactSheetOpen} onOpenChange={setContactSheetOpen}>
+        <SheetContent
+          side="right"
+          className="w-[min(22rem,92vw)] border-slate-800 bg-slate-900 p-0"
+        >
+          <SheetTitle className="sr-only">Detalhes do contato</SheetTitle>
+          <ContactSidebar contact={activeContact} className="w-full border-l-0" />
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

@@ -155,7 +155,7 @@ function Metric({ icon, label, value, tooltip }: MetricProps) {
   const { t } = useTranslation();
   return (
     <div className="rounded-lg bg-slate-800/50 p-3">
-      <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-slate-400">
+      <div className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-slate-400">
         {icon}
         <span>{label}</span>
         <Tooltip>
@@ -164,7 +164,7 @@ function Metric({ icon, label, value, tooltip }: MetricProps) {
               <button
                 type="button"
                 aria-label={t("pipelines.analytics.howCalculated").replace("{label}", label)}
-                className="ml-auto text-slate-500 hover:text-slate-300 focus:outline-none"
+                className="ml-auto flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:text-slate-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               />
             }
           >

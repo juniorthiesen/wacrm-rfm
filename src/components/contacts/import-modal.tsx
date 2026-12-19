@@ -4,6 +4,7 @@ import { useState, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { toast } from 'sonner';
 import { useTranslation } from '@/hooks/use-translation';
+import { formatPhone } from '@/lib/contacts/phone';
 import {
   Dialog,
   DialogContent,
@@ -247,7 +248,7 @@ export function ImportModal({ open, onOpenChange, onImported }: ImportModalProps
                   <tbody>
                     {preview.map((row, i) => (
                       <tr key={i} className="border-t border-slate-700/50">
-                        <td className="px-3 py-1.5 text-slate-300">{row.phone}</td>
+                        <td className="px-3 py-1.5 text-slate-300">{formatPhone(row.phone)}</td>
                         <td className="px-3 py-1.5 text-slate-300">{row.name || '-'}</td>
                         <td className="px-3 py-1.5 text-slate-300">{row.email || '-'}</td>
                         <td className="px-3 py-1.5 text-slate-300">{row.company || '-'}</td>

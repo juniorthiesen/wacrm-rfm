@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useTranslation } from '@/hooks/use-translation'
 import {
@@ -65,6 +66,30 @@ export default function DashboardPage() {
 
   const [repurchase, setRepurchase] = useState<RepurchaseMetrics | null>(null)
   const [repurchaseLoading, setRepurchaseLoading] = useState(true)
+
+  // Lean view by default (F8): KPIs + repurchase + quick actions first;
+  // charts/response-time/activity collapse behind one toggle. Nothing
+  // is removed and data still loads — choice persists per device.
+  const [lean, setLean] = useState(true)
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('wacrm-dashboard-lean')
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (saved !== null) setLean(saved === '1')
+    } catch {
+      // keep lean default
+    }
+  }, [])
+  const toggleLean = useCallback(() => {
+    setLean((prev) => {
+      try {
+        localStorage.setItem('wacrm-dashboard-lean', prev ? '0' : '1')
+      } catch {
+        // non-persistent is fine
+      }
+      return !prev
+    })
+  }, [])
 
   const loadAll = useCallback(() => {
     const db = createClient()
@@ -137,11 +162,21 @@ export default function DashboardPage() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-white">{t('nav.dashboard')}</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          {t('dashboard.subtitle')}
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-white">{t('nav.dashboard')}</h1>
+          <p className="mt-1 text-sm text-slate-400">
+            {t('dashboard.subtitle')}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={toggleLean}
+          aria-pressed={lean}
+          className="min-h-11 rounded-lg border border-slate-800 bg-slate-900 px-3 text-sm font-medium text-slate-300 transition-colors hover:border-slate-700 hover:text-white lg:min-h-9"
+        >
+          {lean ? t('dashboard.leanMode') : t('dashboard.fullMode')}
+        </button>
       </div>
 
       {/* Metric cards */}
@@ -205,6 +240,20 @@ export default function DashboardPage() {
       {/* Quick actions */}
       <QuickActions />
 
+      {lean && (
+        <button
+          type="button"
+          onClick={toggleLean}
+          aria-expanded={false}
+          className="flex min-h-11 w-full items-center justify-between rounded-xl border border-slate-800 bg-slate-900 px-4 text-left text-sm font-medium text-slate-300 transition-colors hover:border-slate-700 hover:text-white"
+        >
+          {t('dashboard.moreSections')}
+          <ChevronDown className="size-4 shrink-0" aria-hidden />
+        </button>
+      )}
+
+      {!lean && (
+        <>
       {/* Charts row */}
       {/* items-stretch (the grid default) stretches the two columns to
           match the tallest sibling; adding h-full on each wrapper and
@@ -231,6 +280,8 @@ export default function DashboardPage() {
 
       {/* Activity feed */}
       <ActivityFeed items={activity} loading={activityLoading} />
+        </>
+      )}
     </div>
   )
 }
@@ -241,7 +292,7 @@ function formatCurrency(v: number, locale: string): string {
   const isPt = locale.startsWith('pt')
   return new Intl.NumberFormat(isPt ? 'pt-BR' : locale, {
     style: 'currency',
-    currency: isPt ? 'BRL' : 'USD',
+    currency: 'BRL', // amounts are BRL regardless of UI language
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(v)

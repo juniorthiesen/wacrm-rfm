@@ -61,14 +61,14 @@ export function MessageActions({
   const handleCopy = async () => {
     const text = message.content_text ?? "";
     if (!text) {
-      toast.error("Nothing to copy");
+      toast.error("Nada para copiar");
       return;
     }
     try {
       await navigator.clipboard.writeText(text);
-      toast.success("Copied");
+      toast.success("Mensagem copiada");
     } catch {
-      toast.error("Copy failed");
+      toast.error("Não foi possível copiar");
     }
     setTouchOpen(false);
   };
@@ -112,16 +112,17 @@ export function MessageActions({
       <div
         data-touch-open={touchOpen || pickerOpen ? "true" : undefined}
         className={cn(
-          "absolute -top-3 z-10 flex h-7 items-center gap-0.5 rounded-full border border-slate-700 bg-slate-900/95 px-1 shadow-md backdrop-blur-sm transition-opacity",
-          "opacity-0 group-hover/actions:opacity-100 group-focus-within/actions:opacity-100",
+          "absolute -top-4 z-10 flex h-10 items-center gap-0.5 rounded-full border border-slate-700 bg-slate-900/95 px-1 shadow-md backdrop-blur-sm transition-opacity",
+          "opacity-0 group-hover/actions:opacity-100 group-focus-within/actions:opacity-100 [@media(hover:none)]:opacity-100",
           "data-[touch-open=true]:opacity-100",
           isAgent ? "right-3" : "left-3",
         )}
       >
         <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
           <PopoverTrigger
-            className="flex h-5 w-5 items-center justify-center rounded-full text-slate-300 hover:bg-slate-700 hover:text-white"
-            aria-label="React"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-slate-300 hover:bg-slate-700 hover:text-white"
+            aria-label="Reagir"
+            title="Reagir"
           >
             <SmilePlus className="h-3.5 w-3.5" />
           </PopoverTrigger>
@@ -134,8 +135,8 @@ export function MessageActions({
                 key={e}
                 type="button"
                 onClick={() => handlePickEmoji(e)}
-                className="flex h-8 w-8 items-center justify-center rounded-full text-lg leading-none transition-transform hover:scale-125 hover:bg-slate-700"
-                aria-label={`React with ${e}`}
+                className="flex h-11 w-11 items-center justify-center rounded-full text-lg leading-none transition-transform hover:scale-110 hover:bg-slate-700"
+                aria-label={`Reagir com ${e}`}
               >
                 {e}
               </button>
@@ -145,16 +146,18 @@ export function MessageActions({
         <button
           type="button"
           onClick={handleReply}
-          className="flex h-5 w-5 items-center justify-center rounded-full text-slate-300 hover:bg-slate-700 hover:text-white"
-          aria-label="Reply"
+          className="flex h-9 w-9 items-center justify-center rounded-full text-slate-300 hover:bg-slate-700 hover:text-white"
+          aria-label="Responder"
+          title="Responder"
         >
           <CornerUpLeft className="h-3.5 w-3.5" />
         </button>
         <button
           type="button"
           onClick={handleCopy}
-          className="flex h-5 w-5 items-center justify-center rounded-full text-slate-300 hover:bg-slate-700 hover:text-white"
-          aria-label="Copy"
+          className="flex h-9 w-9 items-center justify-center rounded-full text-slate-300 hover:bg-slate-700 hover:text-white"
+          aria-label="Copiar mensagem"
+          title="Copiar mensagem"
         >
           <Copy className="h-3.5 w-3.5" />
         </button>
@@ -163,7 +166,7 @@ export function MessageActions({
             type="button"
             onClick={handleTeach}
             disabled={teaching}
-            className="flex h-5 w-5 items-center justify-center rounded-full text-violet-300 hover:bg-violet-500/20 hover:text-violet-200 disabled:opacity-40"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-violet-300 hover:bg-violet-500/20 hover:text-violet-200 disabled:opacity-40"
             aria-label={t("inbox.aiLearn.tooltip")}
             title={t("inbox.aiLearn.tooltip")}
           >

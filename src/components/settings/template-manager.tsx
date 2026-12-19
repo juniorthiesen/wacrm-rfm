@@ -29,6 +29,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import type { MessageTemplate } from '@/types';
+import { ConfirmDialog } from '@/components/settings/confirm-dialog';
+import { PanelLoading } from '@/components/settings/panel-loading';
 
 const CATEGORIES = ['Marketing', 'Utility', 'Authentication'] as const;
 const HEADER_TYPES = ['text', 'image', 'video', 'document'] as const;
@@ -71,15 +73,15 @@ interface TemplateFormData {
   footer_text: string;
 }
 
-// Meta's language codes are exact — "en" and "en_US" are distinct and a
-// template approved under one will be rejected if you send with the other
-// (Graph API error #132001 "Template name does not exist in the
-// translation"). Default to en_US to match the DB default on
-// message_templates.language and the broadcasts sender's fallback.
+// Meta's language codes are exact — "pt_BR" and "pt_PT" are distinct and
+// a template approved under one will be rejected if you send with the
+// other (Graph API error #132001). This fork defaults to pt_BR (F3);
+// the field stays editable for templates approved in other languages.
+const DEFAULT_TEMPLATE_LANGUAGE = 'pt_BR';
 const emptyForm: TemplateFormData = {
   name: '',
   category: 'Marketing',
-  language: 'en_US',
+  language: DEFAULT_TEMPLATE_LANGUAGE,
   body_text: '',
   header_type: '',
   footer_text: '',
@@ -89,6 +91,8 @@ const emptyForm: TemplateFormData = {
 // string — this just offers autocomplete for the usual suspects. Full
 // list: https://developers.facebook.com/docs/whatsapp/api/messages/message-templates#supported-languages
 const COMMON_LANGUAGE_CODES = [
+  'pt_BR',
+  'pt_PT',
   'en_US',
   'en_GB',
   'en',
@@ -99,8 +103,6 @@ const COMMON_LANGUAGE_CODES = [
   'fr_FR',
   'de',
   'it',
-  'pt_BR',
-  'pt_PT',
   'nl',
   'pl',
   'ru',
@@ -131,6 +133,8 @@ export function TemplateManager() {
     suggestedName: string;
   } | null>(null);
   const [renaming, setRenaming] = useState(false);
+  const [templateToDelete, setTemplateToDelete] = useState<MessageTemplate | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (authLoading) return;
@@ -173,7 +177,7 @@ export function TemplateManager() {
     setForm({
       name: template.name,
       category: template.category,
-      language: template.language || 'en_US',
+      language: template.language || DEFAULT_TEMPLATE_LANGUAGE,
       body_text: template.body_text,
       header_type: template.header_type || '',
       footer_text: template.footer_text || '',
@@ -229,7 +233,7 @@ export function TemplateManager() {
           .from('message_templates')
           .update({
             category: form.category,
-            language: form.language.trim() || 'en_US',
+            language: form.language.trim() || DEFAULT_TEMPLATE_LANGUAGE,
             body_text: form.body_text.trim(),
             body_example: buildBodyExample(form.body_text.trim()),
             header_type: form.header_type || null,
@@ -246,7 +250,7 @@ export function TemplateManager() {
           user_id: user.id,
           name: form.name.trim(),
           category: form.category,
-          language: form.language.trim() || 'en_US',
+          language: form.language.trim() || DEFAULT_TEMPLATE_LANGUAGE,
           body_text: form.body_text.trim(),
           body_example: buildBodyExample(form.body_text.trim()),
           header_type: form.header_type || null,
@@ -402,6 +406,7 @@ export function TemplateManager() {
   }
 
   async function handleDelete(id: string) {
+    setDeleting(true);
     try {
       const { error } = await supabase
         .from('message_templates')
@@ -411,18 +416,17 @@ export function TemplateManager() {
       if (error) throw error;
       toast.success(t('settings.templates.successDelete'));
       setTemplates((prev) => prev.filter((t) => t.id !== id));
+      setTemplateToDelete(null);
     } catch (err) {
       console.error('Delete error:', err);
       toast.error(t('settings.templates.errorDelete'));
+    } finally {
+      setDeleting(false);
     }
   }
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <Loader2 className="size-6 animate-spin text-primary" />
-      </div>
-    );
+    return <PanelLoading />;
   }
 
   return (
@@ -440,7 +444,7 @@ export function TemplateManager() {
             onClick={handleSyncFromMeta}
             disabled={syncing}
             className="border-slate-700 bg-transparent text-slate-300 hover:bg-slate-800"
-            title="Pull approved templates from your Meta WhatsApp Business Account"
+            title={t('settings.templates.syncTitle')}
           >
             <RefreshCw
               className={`size-4 ${syncing ? 'animate-spin' : ''}`}
@@ -475,7 +479,7 @@ export function TemplateManager() {
                     <Badge
                       className={`text-xs border ${categoryColors[template.category] || ''}`}
                     >
-                      {template.category}
+                      {t(`settings.templates.categories.${template.category}`)}
                     </Badge>
                     <Badge
                       className={`text-xs border ${statusColors[template.status || 'Draft'] || ''}`}
@@ -483,8 +487,8 @@ export function TemplateManager() {
                       {template.status ? (
                         (template.status.toLowerCase() === 'approved' || template.status.toLowerCase() === 'pending' || template.status.toLowerCase() === 'rejected')
                           ? t(`settings.templates.${template.status.toLowerCase() as 'approved' | 'pending' | 'rejected'}`)
-                          : template.status
-                      ) : 'Draft'}
+                          : t('settings.templates.draft')
+                      ) : t('settings.templates.draft')}
                     </Badge>
                     {template.language && (
                       <span className="text-xs text-slate-500 uppercase">{template.language}</span>
@@ -509,6 +513,7 @@ export function TemplateManager() {
                       variant="ghost"
                       size="icon"
                       onClick={() => openEditDialog(template)}
+                      aria-label={t('settings.templates.editButton')}
                       title={t('settings.templates.editButton')}
                       className="text-slate-400 hover:text-white hover:bg-slate-800"
                     >
@@ -536,7 +541,9 @@ export function TemplateManager() {
                   <Button
                     variant="ghost"
                     size="icon"
-                    onClick={() => handleDelete(template.id)}
+                    onClick={() => setTemplateToDelete(template)}
+                    aria-label={t('settings.templates.deleteButton')}
+                    title={t('settings.templates.deleteButton')}
                     className="text-slate-400 hover:text-red-400 hover:bg-red-950/30"
                   >
                     <Trash2 className="size-4" />
@@ -570,7 +577,7 @@ export function TemplateManager() {
             <div className="space-y-2">
               <Label className="text-slate-300">{t('settings.templates.nameLabel')}</Label>
               <Input
-                placeholder="e.g. order_confirmation"
+                placeholder={t('settings.templates.namePlaceholder')}
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 className="bg-slate-800 border-slate-700 text-white placeholder:text-slate-500"
@@ -592,7 +599,7 @@ export function TemplateManager() {
                   <SelectContent className="bg-slate-800 border-slate-700">
                     {CATEGORIES.map((cat) => (
                       <SelectItem key={cat} value={cat} className="text-white focus:bg-slate-700 focus:text-white">
-                        {cat}
+                        {t(`settings.templates.categories.${cat}`)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -603,7 +610,7 @@ export function TemplateManager() {
                 <Label className="text-slate-300">{t('settings.templates.languageLabel')}</Label>
                 <Input
                   list="template-language-codes"
-                  placeholder="en_US"
+                  placeholder="pt_BR"
                   value={form.language}
                   onChange={(e) => setForm({ ...form, language: e.target.value })}
                   className="bg-slate-800 border-slate-700 text-white placeholder:text-slate-500"
@@ -613,7 +620,7 @@ export function TemplateManager() {
                     <option key={code} value={code} />
                   ))}
                 </datalist>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-400">
                   {t('settings.templates.languageHelp')}
                 </p>
               </div>
@@ -636,7 +643,7 @@ export function TemplateManager() {
                   </SelectItem>
                   {HEADER_TYPES.map((type) => (
                     <SelectItem key={type} value={type} className="text-white focus:bg-slate-700 focus:text-white">
-                      {type.charAt(0).toUpperCase() + type.slice(1)}
+                      {t(`settings.templates.headerTypes.${type}`)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -747,6 +754,23 @@ export function TemplateManager() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={templateToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setTemplateToDelete(null);
+        }}
+        title={t('settings.templates.deleteConfirmTitle')}
+        description={t('settings.templates.deleteConfirmDesc').replace(
+          '{name}',
+          templateToDelete?.name ?? '',
+        )}
+        confirmLabel={t('settings.templates.deleteButton')}
+        onConfirm={() => {
+          if (templateToDelete) void handleDelete(templateToDelete.id);
+        }}
+        busy={deleting}
+      />
     </div>
   );
 }

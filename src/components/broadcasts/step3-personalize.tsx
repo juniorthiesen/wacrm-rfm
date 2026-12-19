@@ -33,10 +33,10 @@ interface Step3Props {
 const SAMPLE_CONTACT: Contact = {
   id: 'sample',
   user_id: '',
-  name: 'John Doe',
-  phone: '+1234567890',
-  email: 'john@example.com',
-  company: 'Acme Corp',
+  name: 'Maria Silva',
+  phone: '+55 41 99999-0000',
+  email: 'maria@exemplo.com.br',
+  company: 'Empresa Exemplo',
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
 };

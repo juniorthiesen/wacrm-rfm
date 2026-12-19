@@ -29,6 +29,9 @@ import {
   AccordionContent,
 } from '@/components/ui/accordion';
 import type { WhatsAppConfig as WhatsAppConfigType } from '@/types';
+import { ConfirmDialog } from '@/components/settings/confirm-dialog';
+import { PanelLoading } from '@/components/settings/panel-loading';
+import { openHelp } from '@/components/layout/help-dialog';
 
 const MASKED_TOKEN = '••••••••••••••••';
 
@@ -55,6 +58,7 @@ export function WhatsAppConfig() {
   const [accessToken, setAccessToken] = useState('');
   const [verifyToken, setVerifyToken] = useState('');
   const [tokenEdited, setTokenEdited] = useState(false);
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
 
   const webhookUrl =
     typeof window !== 'undefined'
@@ -227,9 +231,6 @@ export function WhatsAppConfig() {
   }
 
   async function handleReset() {
-    if (!confirm(t('settings.whatsapp.confirmReset'))) {
-      return;
-    }
 
     try {
       setResetting(true);
@@ -256,6 +257,7 @@ export function WhatsAppConfig() {
       toast.error(t('settings.whatsapp.errorLoadConfig'));
     } finally {
       setResetting(false);
+      setResetDialogOpen(false);
     }
   }
 
@@ -265,11 +267,7 @@ export function WhatsAppConfig() {
   }
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <Loader2 className="size-6 animate-spin text-primary" />
-      </div>
-    );
+    return <PanelLoading />;
   }
 
   const showResetBanner = resetReason === 'token_corrupted';
@@ -291,7 +289,7 @@ export function WhatsAppConfig() {
                   {statusMessage}
                 </AlertDescription>
                 <Button
-                  onClick={handleReset}
+                  onClick={() => setResetDialogOpen(true)}
                   disabled={resetting}
                   size="sm"
                   className="mt-3 bg-amber-600 hover:bg-amber-700 text-white"
@@ -338,14 +336,26 @@ export function WhatsAppConfig() {
           <CardHeader>
             <CardTitle className="text-white">{t('settings.whatsapp.credentialsCardTitle')}</CardTitle>
             <CardDescription className="text-slate-400">
-              {t('settings.whatsapp.credentialsCardDesc')}
+              {t('settings.whatsapp.plainIntro')}{' '}
+              <button
+                type="button"
+                onClick={openHelp}
+                className="font-medium text-primary hover:text-primary/80"
+              >
+                {t('settings.whatsapp.helpLink')}
+              </button>
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            <h3 className="text-sm font-semibold text-white">{t('settings.whatsapp.stepIds')}</h3>
             <div className="space-y-2">
-              <Label className="text-slate-300">{t('settings.whatsapp.phoneIdLabel')}</Label>
+              <Label htmlFor="wa-phone-id" className="text-slate-300">{t('settings.whatsapp.phoneIdLabel')}</Label>
+              <p className="text-xs leading-relaxed text-slate-400">{t('settings.whatsapp.phoneIdHelp')}</p>
               <Input
-                placeholder="e.g. 100234567890123"
+                id="wa-phone-id"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder={t('settings.whatsapp.phonePlaceholder')}
                 value={phoneNumberId}
                 onChange={(e) => setPhoneNumberId(e.target.value)}
                 className="bg-slate-800 border-slate-700 text-white placeholder:text-slate-500"
@@ -353,21 +363,29 @@ export function WhatsAppConfig() {
             </div>
 
             <div className="space-y-2">
-              <Label className="text-slate-300">{t('settings.whatsapp.wabaIdLabel')}</Label>
+              <Label htmlFor="wa-waba-id" className="text-slate-300">{t('settings.whatsapp.wabaIdLabel')}</Label>
+              <p className="text-xs leading-relaxed text-slate-400">{t('settings.whatsapp.wabaIdHelp')}</p>
               <Input
-                placeholder="e.g. 100234567890456"
+                id="wa-waba-id"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder={t('settings.whatsapp.wabaPlaceholder')}
                 value={wabaId}
                 onChange={(e) => setWabaId(e.target.value)}
                 className="bg-slate-800 border-slate-700 text-white placeholder:text-slate-500"
               />
             </div>
 
+            <h3 className="pt-2 text-sm font-semibold text-white">{t('settings.whatsapp.stepToken')}</h3>
             <div className="space-y-2">
-              <Label className="text-slate-300">{t('settings.whatsapp.tokenLabel')}</Label>
+              <Label htmlFor="wa-token" className="text-slate-300">{t('settings.whatsapp.tokenLabel')}</Label>
+              <p className="text-xs leading-relaxed text-slate-400">{t('settings.whatsapp.tokenPlainHelp')}</p>
               <div className="relative">
                 <Input
+                  id="wa-token"
+                  autoComplete="off"
                   type={showToken ? 'text' : 'password'}
-                  placeholder="Enter your access token"
+                  placeholder={t('settings.whatsapp.tokenPlaceholder')}
                   value={accessToken}
                   onChange={(e) => {
                     setAccessToken(e.target.value);
@@ -379,32 +397,38 @@ export function WhatsAppConfig() {
                       setTokenEdited(true);
                     }
                   }}
-                  className="bg-slate-800 border-slate-700 text-white placeholder:text-slate-500 pr-10"
+                  className="bg-slate-800 border-slate-700 text-white placeholder:text-slate-500 pr-11"
                 />
                 <button
                   type="button"
                   onClick={() => setShowToken(!showToken)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors"
+                  aria-label={t(showToken ? 'settings.whatsapp.hideToken' : 'settings.whatsapp.showToken')}
+                  aria-pressed={showToken}
+                  className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 transition-colors hover:text-white"
                 >
                   {showToken ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                 </button>
               </div>
               {config && !tokenEdited && (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-400">
                   {t('settings.whatsapp.tokenHelp')}
                 </p>
               )}
             </div>
 
+            <h3 className="pt-2 text-sm font-semibold text-white">{t('settings.whatsapp.stepVerify')}</h3>
             <div className="space-y-2">
-              <Label className="text-slate-300">{t('settings.whatsapp.verifyTokenLabel')}</Label>
+              <Label htmlFor="wa-verify-token" className="text-slate-300">{t('settings.whatsapp.verifyTokenLabel')}</Label>
+              <p className="text-xs leading-relaxed text-slate-400">{t('settings.whatsapp.verifyPlainHelp')}</p>
               <Input
-                placeholder="Create a custom verify token"
+                id="wa-verify-token"
+                autoComplete="off"
+                placeholder={t('settings.whatsapp.verifyPlaceholder')}
                 value={verifyToken}
                 onChange={(e) => setVerifyToken(e.target.value)}
                 className="bg-slate-800 border-slate-700 text-white placeholder:text-slate-500"
               />
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-400">
                 {t('settings.whatsapp.verifyTokenHelp')}
               </p>
             </div>
@@ -416,14 +440,15 @@ export function WhatsAppConfig() {
           <CardHeader>
             <CardTitle className="text-white">{t('settings.whatsapp.webhookCardTitle')}</CardTitle>
             <CardDescription className="text-slate-400">
-              {t('settings.whatsapp.webhookCardDesc')}
+              {t('settings.whatsapp.stepWebhook')} — {t('settings.whatsapp.webhookPlainHelp')}
             </CardDescription>
           </CardHeader>
           <CardContent>
             <div className="space-y-2">
-              <Label className="text-slate-300">{t('settings.whatsapp.webhookUrlLabel')}</Label>
+              <Label htmlFor="wa-webhook-url" className="text-slate-300">{t('settings.whatsapp.webhookUrlLabel')}</Label>
               <div className="flex gap-2">
                 <Input
+                  id="wa-webhook-url"
                   readOnly
                   value={webhookUrl}
                   className="bg-slate-800 border-slate-700 text-slate-300 font-mono text-sm"
@@ -431,6 +456,7 @@ export function WhatsAppConfig() {
                 <Button
                   variant="outline"
                   size="icon"
+                  aria-label={t('settings.whatsapp.copyWebhook')}
                   onClick={handleCopyWebhookUrl}
                   className="shrink-0 border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800"
                 >
@@ -475,27 +501,37 @@ export function WhatsAppConfig() {
               </>
             )}
           </Button>
-          {config && (
+        </div>
+
+        {config && (
+          <div className="rounded-xl border border-red-950 bg-red-950/10 p-4">
+            <h3 className="text-sm font-semibold text-red-300">
+              {t('settings.whatsapp.dangerTitle')}
+            </h3>
+            <p className="mt-1 text-sm text-slate-400">
+              {t('settings.whatsapp.dangerDesc')}
+            </p>
             <Button
-              variant="outline"
-              onClick={handleReset}
+              variant="ghost"
+              size="sm"
+              onClick={() => setResetDialogOpen(true)}
               disabled={resetting}
-              className="border-red-900 text-red-400 hover:text-red-300 hover:bg-red-950/40"
+              className="mt-3 text-red-400 hover:bg-red-950/40 hover:text-red-300"
             >
               {resetting ? (
                 <>
-                  <Loader2 className="size-4 animate-spin" />
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
                   {t('settings.whatsapp.resetting')}
                 </>
               ) : (
                 <>
-                  <RotateCcw className="size-4" />
+                  <RotateCcw className="size-4" aria-hidden />
                   {t('settings.whatsapp.resetButton')}
                 </>
               )}
             </Button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Setup Instructions Sidebar */}
@@ -592,6 +628,16 @@ export function WhatsAppConfig() {
           </CardContent>
         </Card>
       </div>
+
+      <ConfirmDialog
+        open={resetDialogOpen}
+        onOpenChange={setResetDialogOpen}
+        title={t('settings.whatsapp.resetConfirmTitle')}
+        description={t('settings.whatsapp.confirmReset')}
+        confirmLabel={t('settings.whatsapp.resetButton')}
+        onConfirm={handleReset}
+        busy={resetting}
+      />
     </div>
   );
 }

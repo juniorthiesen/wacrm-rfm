@@ -44,6 +44,14 @@ import {
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
@@ -67,6 +75,21 @@ import {
 } from "@/lib/flows/validate";
 import type { FlowNodeRow, FlowRow } from "@/lib/flows/types";
 import { useTranslation } from "@/hooks/use-translation";
+
+/**
+ * F25 — "nó" é jargão de grafo; na UI é "passo". As traduções ainda
+ * dizem "nó" (translations.ts é de outro agente), então trocamos na
+ * exibição. Remover quando a tradução for corrigida na fonte.
+ */
+function semJargao(text: string): string {
+  // Sem \b depois do "ó": em JS ele é caractere não-palavra e a
+  // fronteira falharia em "nó." / "nó…".
+  return text
+    .replace(/\bNós\b/g, "Passos")
+    .replace(/\bnós\b/g, "passos")
+    .replace(/\bNó/g, "Passo")
+    .replace(/\bnó/g, "passo");
+}
 
 interface FlowBuilderProps {
   initialFlow: FlowRow;
@@ -292,7 +315,7 @@ function defaultConfigFor(type: NodeType): Record<string, unknown> {
     case "send_list":
       return {
         text: "",
-        button_label: "View options",
+        button_label: "Ver opções",
         sections: [
           {
             title: "",
@@ -349,6 +372,8 @@ export function FlowBuilder({ initialFlow, initialNodes }: FlowBuilderProps) {
   }));
 
   const [saving, setSaving] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [activating, setActivating] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(
     () => new Set(initialNodes.map((n) => n.node_key)),
@@ -473,12 +498,9 @@ export function FlowBuilder({ initialFlow, initialNodes }: FlowBuilderProps) {
     [canActivate, handleSave, initialFlow.id, t],
   );
 
-  // ---- Delete ----
-  const handleDelete = useCallback(async () => {
-    const yes = window.confirm(
-      t("flows.confirmDelete").replace("{name}", state.name)
-    );
-    if (!yes) return;
+  // ---- Delete (F31: diálogo do projeto, sem window.confirm) ----
+  const confirmDelete = useCallback(async () => {
+    setDeleting(true);
     try {
       const res = await fetch(`/api/flows/${initialFlow.id}`, {
         method: "DELETE",
@@ -488,8 +510,10 @@ export function FlowBuilder({ initialFlow, initialNodes }: FlowBuilderProps) {
     } catch (err) {
       const msg = err instanceof Error ? err.message : t("flows.deleteFailed");
       toast.error(msg);
+      setDeleting(false);
+      setDeleteOpen(false);
     }
-  }, [initialFlow.id, router, state.name, t]);
+  }, [initialFlow.id, router, t]);
 
   // ---- Node helpers ----
   const updateNode = useCallback(
@@ -606,7 +630,7 @@ export function FlowBuilder({ initialFlow, initialNodes }: FlowBuilderProps) {
         activating={activating}
         onSave={handleSave}
         onStatus={handleStatus}
-        onDelete={handleDelete}
+        onDelete={() => setDeleteOpen(true)}
         canActivate={canActivate}
         onBack={() => router.push("/flows")}
         onViewRuns={() => router.push(`/flows/${initialFlow.id}/runs`)}
@@ -623,14 +647,14 @@ export function FlowBuilder({ initialFlow, initialNodes }: FlowBuilderProps) {
       <section className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-white">
-            {t("flows.nodesCount").replace("{count}", String(state.nodes.length))}
+            {semJargao(t("flows.nodesCount").replace("{count}", String(state.nodes.length)))}
           </h2>
           <AddNodeButton onAdd={addNode} />
         </div>
 
         {state.nodes.length === 0 ? (
           <div className="rounded-lg border border-dashed border-slate-700 bg-slate-900/50 p-8 text-center text-sm text-slate-400">
-            {t("flows.emptyNodesDesc")}
+            {semJargao(t("flows.emptyNodesDesc"))}
           </div>
         ) : (
           state.nodes.map((node) => (
@@ -665,6 +689,37 @@ export function FlowBuilder({ initialFlow, initialNodes }: FlowBuilderProps) {
       <div className="sticky bottom-4 z-10 shadow-xl shadow-slate-950/60">
         <ValidationPanel issues={issues} onJump={jumpToNode} />
       </div>
+
+      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <DialogContent className="bg-slate-900 text-slate-100">
+          <DialogHeader>
+            <DialogTitle>Excluir fluxo</DialogTitle>
+            <DialogDescription className="text-slate-400">
+              {semJargao(
+                t("flows.confirmDelete").replace("{name}", state.name),
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => setDeleteOpen(false)}
+              disabled={deleting}
+              className="text-slate-300 hover:bg-slate-800"
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={confirmDelete}
+              disabled={deleting}
+            >
+              {deleting && <Loader2 className="h-4 w-4 animate-spin" />}
+              {t("common.delete")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -705,7 +760,7 @@ function Header({
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1 hover:text-slate-300"
+          className="inline-flex min-h-10 items-center gap-1 text-sm hover:text-slate-200"
         >
           <ArrowLeft className="h-3 w-3" />
           {t("flows.title")}
@@ -725,7 +780,7 @@ function Header({
           <StatusBadge status={state.status} />
           {dirty && (
             <span
-              className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-amber-300"
+              className="inline-flex shrink-0 items-center gap-1 text-xs font-medium uppercase tracking-wide text-amber-300"
               title={t("flows.unsavedChanges")}
               aria-live="polite"
             >
@@ -747,7 +802,7 @@ function Header({
             variant="ghost"
             size="sm"
             onClick={onDelete}
-            className="text-red-400 hover:bg-red-500/10 hover:text-red-300"
+            className="text-slate-500 hover:bg-red-500/10 hover:text-red-300"
           >
             <Trash2 className="h-3.5 w-3.5" />
             {t("flows.deleteButton")}
@@ -930,14 +985,14 @@ function EntryPicker({
   return (
     <section className="flex items-center gap-3 rounded-lg border border-slate-800 bg-slate-900 p-3">
       <CornerDownRight className="h-4 w-4 shrink-0 text-primary" />
-      <span className="text-xs text-slate-400">{t("flows.entryNode")}</span>
+      <span className="text-xs text-slate-400">{semJargao(t("flows.entryNode"))}</span>
       <NodeKeySelect
         value={state.entry_node_id}
         nodes={state.nodes}
         onChange={(key) =>
           setState((s) => ({ ...s, entry_node_id: key }))
         }
-        placeholder={t("flows.pickEntryNode")}
+        placeholder={semJargao(t("flows.pickEntryNode"))}
         className="flex-1 max-w-xs"
       />
     </section>
@@ -1004,13 +1059,13 @@ function NodeCard({
             <span className="truncate text-sm font-medium text-white">
               {meta.label}
             </span>
-            <code className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
+            <code className="rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-400">
               {node.node_key}
             </code>
             {isEntry && (
               <Badge
                 variant="outline"
-                className="border-primary/40 bg-primary/10 text-[10px] text-primary"
+                className="border-primary/40 bg-primary/10 text-xs text-primary"
               >
                 {t("flows.nodeEntry")}
               </Badge>
@@ -1054,7 +1109,7 @@ function NodeCard({
               className="text-red-400 hover:bg-red-500/10 hover:text-red-300"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              {t("flows.removeNode")}
+              {semJargao(t("flows.removeNode"))}
             </Button>
           </div>
           {issues.length > 0 && (
@@ -1166,7 +1221,7 @@ function NodeConfigForm({
               placeholder={t("flows.varKeyPlaceholder")}
               className="bg-slate-800 font-mono text-xs"
             />
-            <p className="mt-1 text-[10px] text-slate-500">
+            <p className="mt-1 text-xs text-slate-500">
               {t("flows.varKeyHelp").replace(
                 "{{vars.name}}",
                 `{{vars.${(cfg as { var_key?: string }).var_key || "name"}}}`
@@ -1212,7 +1267,7 @@ function NodeConfigForm({
 
       {node.node_type === "end" && (
         <p className="text-xs text-slate-500">
-          {t("flows.terminalNodeDesc")}
+          {semJargao(t("flows.terminalNodeDesc"))}
         </p>
       )}
 
@@ -1233,7 +1288,7 @@ function NodeConfigForm({
           <div className="mt-3 flex flex-col gap-3">
             <div>
               <label className="mb-1 block text-xs text-slate-400">
-                {t("flows.nodeKeyLabel")}
+                {semJargao(t("flows.nodeKeyLabel"))}
               </label>
               <Input
                 value={node.node_key}
@@ -1244,7 +1299,7 @@ function NodeConfigForm({
               />
             </div>
             {hasReplyIds && (
-              <p className="text-[10px] text-slate-500">
+              <p className="text-xs text-slate-500">
                 {t("flows.replyIdsHelp")}
               </p>
             )}
@@ -1316,7 +1371,7 @@ function SendButtonsForm({
       <div>
         <div className="mb-2 flex items-center justify-between">
           <label className="text-xs text-slate-400">
-            {t("flows.buttonsLabel")}
+            {semJargao(t("flows.buttonsLabel"))}
           </label>
         </div>
         <div className="flex flex-col gap-3">
@@ -1354,7 +1409,7 @@ function SendButtonsForm({
                 nodes={allNodes}
                 excludeKey={currentKey}
                 onChange={(v) => updateButton(i, { next_node_key: v ?? "" })}
-                placeholder={t("flows.nextNode")}
+                placeholder={semJargao(t("flows.nextNode"))}
               />
               <Button
                 variant="ghost"
@@ -1533,7 +1588,7 @@ function SendListForm({
                   size="sm"
                   onClick={() => removeSection(sIdx)}
                   className="shrink-0 text-red-400 hover:bg-red-500/10 hover:text-red-300"
-                  aria-label="Remove section"
+                  aria-label="Remover seção"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>
@@ -1580,7 +1635,7 @@ function SendListForm({
                   onChange={(v) =>
                     updateRow(sIdx, rIdx, { next_node_key: v ?? "" })
                   }
-                  placeholder={t("flows.nextNode")}
+                  placeholder={semJargao(t("flows.nextNode"))}
                 />
                 <Button
                   variant="ghost"
@@ -1956,7 +2011,7 @@ function NextNodeRow({
         nodes={allNodes}
         excludeKey={currentKey}
         onChange={(v) => onChange(v ?? "")}
-        placeholder={t("flows.pickNextNodePlaceholder")}
+        placeholder={semJargao(t("flows.pickNextNodePlaceholder"))}
       />
     </div>
   );
@@ -2028,10 +2083,10 @@ function AddNodeButton({ onAdd }: { onAdd: (type: NodeType) => void }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-800"
-        aria-label={t("flows.addNode")}
+        aria-label={semJargao(t("flows.addNode"))}
       >
         <Plus className="h-3.5 w-3.5" />
-        {t("flows.addNode")}
+        {semJargao(t("flows.addNode"))}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="border-slate-700 bg-slate-900">
         {types.map((tType) => {
@@ -2116,7 +2171,7 @@ function IssueLine({
       <CircleAlert className={cn("mt-0.5 h-3 w-3 shrink-0", iconTone)} />
       <span className="min-w-0 flex-1">
         {issue.node_key && (
-          <code className="mr-1 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
+          <code className="mr-1 rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-400">
             {issue.node_key}
           </code>
         )}
@@ -2136,7 +2191,7 @@ function IssueLine({
           "flex w-full items-start gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-slate-800/60",
           tone,
         )}
-        aria-label={t("flows.jumpToNode").replace("{key}", issue.node_key!)}
+        aria-label={semJargao(t("flows.jumpToNode").replace("{key}", issue.node_key!))}
       >
         {body}
       </button>

@@ -4,8 +4,22 @@ import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { MessageTemplate } from '@/types';
 import { Button } from '@/components/ui/button';
-import { Loader2, FileText, ArrowRight } from 'lucide-react';
+import { FileText, ArrowRight } from 'lucide-react';
 import { useTranslation } from '@/hooks/use-translation';
+
+const CATEGORY_LABELS: Record<string, string> = {
+  Marketing: 'Marketing',
+  Utility: 'Utilidade',
+  Authentication: 'Autenticação',
+};
+
+const TEMPLATE_STATUS_LABELS: Record<string, string> = {
+  APPROVED: 'Aprovado',
+  PENDING: 'Em análise',
+  REJECTED: 'Rejeitado',
+  PAUSED: 'Pausado',
+  DISABLED: 'Desativado',
+};
 
 const categoryColors: Record<string, string> = {
   Marketing: 'bg-purple-500/10 text-purple-400 border-purple-500/20',
@@ -49,8 +63,14 @@ export function Step1ChooseTemplate({ selectedTemplate, onSelect, onNext, onBack
 
   if (loading) {
     return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
+      <div
+        className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+        aria-busy="true"
+        aria-label="Carregando modelos"
+      >
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <div key={i} className="h-32 animate-pulse rounded-xl bg-slate-900" aria-hidden />
+        ))}
       </div>
     );
   }
@@ -87,6 +107,8 @@ export function Step1ChooseTemplate({ selectedTemplate, onSelect, onNext, onBack
             return (
               <button
                 key={template.id}
+                type="button"
+                aria-pressed={isSelected}
                 onClick={() => onSelect(template)}
                 className={`flex flex-col gap-3 rounded-xl border p-4 text-left transition-all ${
                   isSelected
@@ -97,18 +119,18 @@ export function Step1ChooseTemplate({ selectedTemplate, onSelect, onNext, onBack
                 <div className="flex items-start justify-between">
                   <h3 className="text-sm font-medium text-white">{template.name}</h3>
                   <span
-                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${catColor}`}
+                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${catColor}`}
                   >
-                    {template.category}
+                    {CATEGORY_LABELS[template.category] ?? template.category}
                   </span>
                 </div>
                 <p className="line-clamp-3 text-xs text-slate-400">{template.body_text}</p>
-                <div className="flex items-center gap-2 text-[10px] text-slate-500">
-                  <span>{template.language ?? 'en_US'}</span>
+                <div className="flex items-center gap-2 text-xs text-slate-500">
+                  <span>{template.language ?? 'pt_BR'}</span>
                   {template.status && (
                     <>
                       <span>-</span>
-                      <span>{template.status}</span>
+                      <span>{TEMPLATE_STATUS_LABELS[template.status] ?? template.status}</span>
                     </>
                   )}
                 </div>

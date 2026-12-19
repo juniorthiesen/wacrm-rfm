@@ -1,7 +1,8 @@
 'use client';
 
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Settings, MessageSquare, Tag, User, Palette, BarChart2, ShoppingCart, Sparkles, Mail } from 'lucide-react';
+import { Settings, MessageSquare, Tag, User, Palette, BarChart2, ShoppingCart, Sparkles, Mail, LifeBuoy } from 'lucide-react';
+import { openHelp } from '@/components/layout/help-dialog';
 import { useTranslation } from '@/hooks/use-translation';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { WhatsAppConfig } from '@/components/settings/whatsapp-config';
@@ -53,74 +54,84 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-white">{t("settings.title")}</h1>
-        <p className="text-sm text-slate-400 mt-1">
-          {t("settings.subtitle")}
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-white">{t("settings.title")}</h1>
+          <p className="text-sm text-slate-400 mt-1">
+            {t("settings.subtitle")}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={openHelp}
+          className="flex min-h-11 items-center gap-2 rounded-lg border border-slate-800 bg-slate-900 px-3 text-sm font-medium text-slate-300 transition-colors hover:border-slate-700 hover:text-white lg:min-h-9"
+        >
+          <LifeBuoy className="size-4" aria-hidden />
+          {t("nav.help")}
+        </button>
       </div>
 
       <Tabs value={tab} onValueChange={(v) => onChange(v as TabValue)}>
-        <TabsList className="bg-slate-900 border border-slate-700">
+        <TabsList className="flex h-auto max-w-full flex-wrap justify-start gap-1 overflow-x-auto bg-slate-900 border border-slate-700 p-1">
           <TabsTrigger
             value="profile"
-            className="data-active:bg-slate-800 data-active:text-primary text-slate-400"
+            className="min-h-11 data-active:bg-slate-800 data-active:text-primary text-slate-300 lg:min-h-9"
           >
             <User className="size-4" />
             {t("settings.tabs.profile")}
           </TabsTrigger>
           <TabsTrigger
             value="whatsapp"
-            className="data-active:bg-slate-800 data-active:text-primary text-slate-400"
+            className="min-h-11 data-active:bg-slate-800 data-active:text-primary text-slate-300 lg:min-h-9"
           >
             <Settings className="size-4" />
             {t("settings.tabs.whatsapp")}
           </TabsTrigger>
           <TabsTrigger
             value="templates"
-            className="data-active:bg-slate-800 data-active:text-primary text-slate-400"
+            className="min-h-11 data-active:bg-slate-800 data-active:text-primary text-slate-300 lg:min-h-9"
           >
             <MessageSquare className="size-4" />
             {t("settings.tabs.templates")}
           </TabsTrigger>
           <TabsTrigger
             value="tags"
-            className="data-active:bg-slate-800 data-active:text-primary text-slate-400"
+            className="min-h-11 data-active:bg-slate-800 data-active:text-primary text-slate-300 lg:min-h-9"
           >
             <Tag className="size-4" />
             {t("settings.tabs.tags")}
           </TabsTrigger>
           <TabsTrigger
             value="appearance"
-            className="data-active:bg-slate-800 data-active:text-primary text-slate-400"
+            className="min-h-11 data-active:bg-slate-800 data-active:text-primary text-slate-300 lg:min-h-9"
           >
             <Palette className="size-4" />
             {t("settings.tabs.appearance")}
           </TabsTrigger>
           <TabsTrigger
             value="meta-ads"
-            className="data-active:bg-slate-800 data-active:text-primary text-slate-400"
+            className="min-h-11 data-active:bg-slate-800 data-active:text-primary text-slate-300 lg:min-h-9"
           >
             <BarChart2 className="size-4" />
             {t("settings.tabs.metaAds")}
           </TabsTrigger>
           <TabsTrigger
             value="woocommerce"
-            className="data-active:bg-slate-800 data-active:text-primary text-slate-400"
+            className="min-h-11 data-active:bg-slate-800 data-active:text-primary text-slate-300 lg:min-h-9"
           >
             <ShoppingCart className="size-4" />
             {t("settings.tabs.wooCommerce")}
           </TabsTrigger>
           <TabsTrigger
             value="ai-agent"
-            className="data-active:bg-slate-800 data-active:text-primary text-slate-400"
+            className="min-h-11 data-active:bg-slate-800 data-active:text-primary text-slate-300 lg:min-h-9"
           >
             <Sparkles className="size-4" />
             {t("settings.tabs.aiAgent")}
           </TabsTrigger>
           <TabsTrigger
             value="email"
-            className="data-active:bg-slate-800 data-active:text-primary text-slate-400"
+            className="min-h-11 data-active:bg-slate-800 data-active:text-primary text-slate-300 lg:min-h-9"
           >
             <Mail className="size-4" />
             E-mail

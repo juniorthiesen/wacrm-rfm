@@ -166,7 +166,7 @@ function ConvChip({ value, label }: { value: string; label: string }) {
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
       <p className="text-lg font-semibold tabular-nums text-white">{value}</p>
-      <p className="mt-0.5 text-[11px] leading-tight text-slate-500">{label}</p>
+      <p className="mt-0.5 text-xs leading-tight text-slate-500">{label}</p>
     </div>
   )
 }
@@ -240,7 +240,7 @@ function formatCurrency(v: number, locale: string): string {
   const isPt = locale.startsWith('pt')
   return new Intl.NumberFormat(isPt ? 'pt-BR' : locale, {
     style: 'currency',
-    currency: isPt ? 'BRL' : 'USD',
+    currency: 'BRL', // amounts are BRL regardless of UI language
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(v)

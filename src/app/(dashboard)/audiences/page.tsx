@@ -279,7 +279,7 @@ export default function AudiencesPage() {
         <div className="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-900 px-4 py-2">
           <Users className="h-5 w-5 text-primary" />
           <div>
-            <p className="text-[11px] uppercase tracking-wider text-slate-500">Público</p>
+            <p className="text-xs uppercase tracking-wider text-slate-500">Público</p>
             <p className="text-xl font-bold tabular-nums text-white">
               {loading ? <Loader2 className="h-5 w-5 animate-spin text-slate-500" /> : (count ?? 0).toLocaleString("pt-BR")}
               {!loading && <span className="ml-1 text-sm font-normal text-slate-500">contatos</span>}
@@ -370,7 +370,7 @@ export default function AudiencesPage() {
             <p className="mt-4 mb-1.5 text-xs font-medium text-slate-400">NÃO comprou (cross-sell)</p>
             <input className={fieldClass} placeholder="ex.: Calcinha"
               value={filters.productNotLike} onChange={(e) => set("productNotLike", e.target.value)} />
-            <p className="mt-1.5 text-[11px] text-slate-600">Acentos são ignorados (&quot;sutia&quot; acha &quot;Sutiã&quot;).</p>
+            <p className="mt-1.5 text-xs text-slate-600">Acentos são ignorados (&quot;sutia&quot; acha &quot;Sutiã&quot;).</p>
 
             <p className="mt-4 mb-1.5 text-xs font-medium text-slate-400">1ª compra entre</p>
             <div className="flex items-center gap-2">
@@ -470,7 +470,7 @@ export default function AudiencesPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="text-left text-[11px] uppercase tracking-wider text-slate-500">
+                  <tr className="text-left text-xs uppercase tracking-wider text-slate-500">
                     <th className="px-4 py-2 font-medium">Cliente</th>
                     <th className="px-4 py-2 font-medium">Telefone</th>
                     <th className="px-4 py-2 text-right font-medium">Gasto</th>
@@ -707,7 +707,7 @@ function BroadcastModal({ supabase, userId, filters, sampling, targetCount, onCl
           {templates.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
         </select>
         {templates.length === 0 && (
-          <p className="mt-1.5 text-[11px] text-amber-400">Nenhum template aprovado encontrado.</p>
+          <p className="mt-1.5 text-xs text-amber-400">Nenhum template aprovado encontrado.</p>
         )}
 
         {varIndexes.length > 0 && (

@@ -5,7 +5,8 @@ import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useSensor,
   useSensors,
   useDroppable,
@@ -17,7 +18,7 @@ import {
 import type { Deal, PipelineStage } from "@/types";
 import { DealCard } from "./deal-card";
 import { Button } from "@/components/ui/button";
-import { Plus } from "lucide-react";
+import { Plus, GripVertical } from "lucide-react";
 
 import { useTranslation } from "@/hooks/use-translation";
 import { translateStageName } from "@/lib/i18n/translations";
@@ -65,10 +66,15 @@ export function PipelineBoard({
   }, [sortedStages, deals]);
 
   const sensors = useSensors(
-    // 5px activation distance avoids clicks being interpreted as drags.
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    // Keyboard drag support: focus a card, Space to pick up, arrows to move,
-    // Space to drop, Escape to cancel.
+    // Mouse: 5px avoids clicks being interpreted as drags.
+    useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
+    // Touch (F21): só a alça de arrastar captura o toque, com
+    // long-press de 150ms — o resto do cartão rola a página/coluna.
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 150, tolerance: 8 },
+    }),
+    // Keyboard drag support: focus the handle, Space to pick up,
+    // arrows to move, Space to drop, Escape to cancel.
     useSensor(KeyboardSensor),
   );
 
@@ -201,7 +207,7 @@ function StageColumn({
         <h3 className="truncate text-sm font-semibold text-white">
           {translateStageName(stage.name, t)}
         </h3>
-        <span className="shrink-0 rounded-full bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-300">
+        <span className="shrink-0 rounded-full bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-300">
           {deals.length}
         </span>
       </div>
@@ -216,8 +222,9 @@ function StageColumn({
         }`}
       >
         {deals.length === 0 ? (
-          <div className="flex flex-1 items-center justify-center rounded-lg border-2 border-dashed border-slate-700 py-10 text-xs text-slate-500">
-            {t("pipelines.dropDealHere")}
+          <div className="flex flex-1 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-slate-700 px-3 py-10 text-center text-xs text-slate-500">
+            <span>{t("pipelines.dropDealHere")}</span>
+            <span>ou adicione um negócio novo abaixo.</span>
           </div>
         ) : (
           deals.map((deal) => (
@@ -235,10 +242,11 @@ function StageColumn({
         variant="ghost"
         size="sm"
         onClick={() => onAddDeal(stage.id)}
-        className="mt-3 w-full justify-start border border-dashed border-slate-700 bg-transparent text-slate-400 hover:border-slate-600 hover:bg-slate-800 hover:text-white"
+        aria-label={`Adicionar negócio em ${translateStageName(stage.name, t)}`}
+        className="mt-3 min-h-11 w-full justify-start border border-dashed border-slate-700 bg-transparent text-slate-400 hover:border-slate-600 hover:bg-slate-800 hover:text-white"
       >
-        <Plus className="mr-1 h-3 w-3" />
-        {t("pipelines.addDeal")}
+        <Plus className="mr-1 h-4 w-4" />
+        Adicionar em {translateStageName(stage.name, t)}
       </Button>
     </div>
   );
@@ -253,18 +261,32 @@ function DraggableDealCard({
   stage: PipelineStage;
   onEdit: (deal: Deal) => void;
 }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
-    id: deal.id,
-  });
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } =
+    useDraggable({ id: deal.id });
 
   return (
-    <div
-      ref={setNodeRef}
-      {...listeners}
-      {...attributes}
-      style={{ opacity: isDragging ? 0.3 : 1, touchAction: "none" }}
-    >
-      <DealCard deal={deal} stage={stage} onEdit={onEdit} />
+    <div ref={setNodeRef} style={{ opacity: isDragging ? 0.3 : 1 }}>
+      <DealCard
+        deal={deal}
+        stage={stage}
+        onEdit={onEdit}
+        dragHandle={
+          <span
+            ref={setActivatorNodeRef}
+            {...listeners}
+            {...attributes}
+            data-drag-handle
+            role="button"
+            tabIndex={0}
+            aria-label={`Arrastar "${deal.title}" para outra etapa`}
+            title="Arraste para mover de etapa"
+            className="flex h-10 w-8 shrink-0 cursor-grab items-center justify-center rounded-md text-slate-500 hover:bg-slate-700/60 hover:text-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary active:cursor-grabbing"
+            style={{ touchAction: "none" }}
+          >
+            <GripVertical className="h-4 w-4" aria-hidden />
+          </span>
+        }
+      />
     </div>
   );
 }

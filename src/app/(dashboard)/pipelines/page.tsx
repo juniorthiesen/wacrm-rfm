@@ -25,16 +25,19 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { GitBranch, Plus, ChevronDown, Settings } from "lucide-react";
+import { GitBranch, Plus, ChevronDown, Settings, Search, X } from "lucide-react";
+import { dealMatchesSearch } from "@/lib/pipelines/deal-search";
+import { translateStageName } from "@/lib/i18n/translations";
 import { toast } from "sonner";
 
-// Spec-defined seed — name and color per the product spec.
+// Etapas padrão em PT-BR (V8) — funis já criados mantêm os nomes
+// antigos, traduzidos na exibição por translateStageName.
 const SPEC_DEFAULT_STAGES = [
-  { name: "New Lead", color: "#3b82f6", position: 0 }, // blue
-  { name: "Qualified", color: "#eab308", position: 1 }, // yellow
-  { name: "Proposal Sent", color: "#f97316", position: 2 }, // orange
-  { name: "Negotiation", color: "#8b5cf6", position: 3 }, // purple
-  { name: "Won", color: "#22c55e", position: 4 }, // green
+  { name: "Novo lead", color: "#3b82f6", position: 0 },
+  { name: "Qualificado", color: "#eab308", position: 1 },
+  { name: "Proposta enviada", color: "#f97316", position: 2 },
+  { name: "Negociação", color: "#8b5cf6", position: 3 },
+  { name: "Ganho", color: "#22c55e", position: 4 },
 ];
 
 export default function PipelinesPage() {
@@ -46,6 +49,12 @@ export default function PipelinesPage() {
   const [stages, setStages] = useState<PipelineStage[]>([]);
   const [deals, setDeals] = useState<Deal[]>([]);
   const [loading, setLoading] = useState(true);
+  // Busca por contato/título (F19), filtrada no cliente.
+  const [dealSearch, setDealSearch] = useState("");
+  const dealsRef = useRef<Deal[]>([]);
+  useEffect(() => {
+    dealsRef.current = deals;
+  }, [deals]);
 
   // Dialog / sheet state
   const [newPipelineOpen, setNewPipelineOpen] = useState(false);
@@ -107,7 +116,7 @@ export default function PipelinesPage() {
 
     const { data: pipeline, error } = await supabase
       .from("pipelines")
-      .insert({ user_id: user.id, name: "Sales Pipeline" })
+      .insert({ user_id: user.id, name: "Funil de vendas" })
       .select()
       .single();
 
@@ -203,6 +212,8 @@ export default function PipelinesPage() {
 
   const handleDealMoved = useCallback(
     async (dealId: string, newStageId: string) => {
+      const deal = dealsRef.current.find((d) => d.id === dealId);
+      const previousStageId = deal?.stage_id;
       // Optimistic update — board already animated; just persist.
       setDeals((prev) =>
         prev.map((d) => (d.id === dealId ? { ...d, stage_id: newStageId } : d)),
@@ -212,11 +223,46 @@ export default function PipelinesPage() {
         .update({ stage_id: newStageId })
         .eq("id", dealId);
       if (error) {
-        toast.error("Failed to move deal");
+        toast.error("Falha ao mover o negócio");
         refreshDeals();
+        return;
+      }
+      // F20 — desfazer: volta para a etapa anterior pela mesma
+      // atualização, se o negócio não tiver sido movido de novo.
+      if (deal && previousStageId && previousStageId !== newStageId) {
+        const stageName =
+          stages.find((s) => s.id === newStageId)?.name ?? "";
+        toast.success(
+          `"${deal.title}" movido para ${translateStageName(stageName, t)}`,
+          {
+            duration: 8000,
+            action: {
+              label: "Desfazer",
+              onClick: async () => {
+                const current = dealsRef.current.find((d) => d.id === dealId);
+                if (!current || current.stage_id !== newStageId) return;
+                setDeals((prev) =>
+                  prev.map((d) =>
+                    d.id === dealId ? { ...d, stage_id: previousStageId } : d,
+                  ),
+                );
+                const { error: undoError } = await supabase
+                  .from("deals")
+                  .update({ stage_id: previousStageId })
+                  .eq("id", dealId);
+                if (undoError) {
+                  toast.error("Falha ao desfazer o movimento");
+                  refreshDeals();
+                } else {
+                  toast.success("Movimento desfeito");
+                }
+              },
+            },
+          },
+        );
       }
     },
-    [supabase, refreshDeals],
+    [supabase, refreshDeals, stages, t],
   );
 
   const handleAddDeal = useCallback(
@@ -255,7 +301,7 @@ export default function PipelinesPage() {
       .single();
 
     if (error || !pipeline) {
-      toast.error("Failed to create pipeline");
+      toast.error("Falha ao criar o funil");
       setCreating(false);
       return;
     }
@@ -273,10 +319,11 @@ export default function PipelinesPage() {
     setSelectedPipelineId(pipeline.id);
     await refreshPipelines();
     setCreating(false);
-    toast.success("Pipeline created");
+    toast.success("Funil criado");
   }
 
   const selectedPipeline = pipelines.find((p) => p.id === selectedPipelineId);
+  const filteredDeals = deals.filter((d) => dealMatchesSearch(d, dealSearch));
 
   if (loading) {
     return (
@@ -354,7 +401,7 @@ export default function PipelinesPage() {
             className="border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800"
           >
             <Plus className="mr-1 h-4 w-4" />
-            {t("common.add")}
+            Novo funil
           </Button>
           <Button
             onClick={() => handleAddDeal()}
@@ -372,29 +419,78 @@ export default function PipelinesPage() {
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-700 py-20">
           <GitBranch className="h-12 w-12 text-slate-600" />
           <h3 className="mt-4 text-lg font-medium text-white">
-            {t("pipelines.noDeals")}
+            Nenhum funil ainda
           </h3>
-          <p className="mt-2 text-sm text-slate-400">
-            {t("pipelines.subtitle")}
+          <p className="mt-2 max-w-md text-center text-sm text-slate-400">
+            Um funil organiza seus negócios em etapas — de &quot;novo
+            lead&quot; até &quot;ganho&quot;. Crie o primeiro e arraste os
+            cartões conforme a conversa avança no WhatsApp.
           </p>
           <Button
             onClick={() => setNewPipelineOpen(true)}
             className="mt-4 bg-primary text-primary-foreground hover:bg-primary/90"
           >
             <Plus className="mr-1 h-4 w-4" />
-            {t("common.create")}
+            Criar meu primeiro funil
           </Button>
         </div>
       ) : (
         <>
-          <PipelineAnalytics stages={stages} deals={deals} />
-          <PipelineBoard
-            stages={stages}
-            deals={deals}
-            onDealMoved={handleDealMoved}
-            onAddDeal={handleAddDeal}
-            onEditDeal={handleEditDeal}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full max-w-sm">
+              <Search className="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-500" />
+              <Input
+                value={dealSearch}
+                onChange={(e) => setDealSearch(e.target.value)}
+                placeholder="Buscar por negócio, contato ou telefone…"
+                aria-label="Buscar negócios no funil"
+                className="border-slate-700 bg-slate-900 pl-8 text-white placeholder:text-slate-500"
+              />
+            </div>
+            {dealSearch.trim() && (
+              <>
+                <span className="text-sm text-slate-400" aria-live="polite">
+                  {filteredDeals.length} negócio(s) encontrado(s)
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-10 text-slate-400 hover:bg-slate-800 hover:text-white"
+                  onClick={() => setDealSearch("")}
+                >
+                  <X className="size-4" />
+                  Limpar busca
+                </Button>
+              </>
+            )}
+          </div>
+          {dealSearch.trim() && filteredDeals.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-700 py-12 text-center">
+              <p className="text-sm text-slate-300">
+                Nenhum negócio encontrado para &quot;{dealSearch.trim()}&quot;.
+              </p>
+              <p className="mt-1 text-sm text-slate-500">
+                Confira a escrita ou limpe a busca para ver o funil inteiro.
+              </p>
+            </div>
+          ) : (
+            <PipelineBoard
+              stages={stages}
+              deals={filteredDeals}
+              onDealMoved={handleDealMoved}
+              onAddDeal={handleAddDeal}
+              onEditDeal={handleEditDeal}
+            />
+          )}
+          <details className="group rounded-xl border border-slate-800 bg-slate-900/60">
+            <summary className="flex min-h-11 cursor-pointer items-center justify-between px-4 py-3 text-sm font-medium text-slate-200">
+              Resumo do funil
+              <ChevronDown className="h-4 w-4 text-slate-400 transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="px-4 pb-4">
+              <PipelineAnalytics stages={stages} deals={deals} />
+            </div>
+          </details>
         </>
       )}
 
@@ -402,21 +498,22 @@ export default function PipelinesPage() {
       <Dialog open={newPipelineOpen} onOpenChange={setNewPipelineOpen}>
         <DialogContent className="sm:max-w-sm bg-slate-900 border-slate-700">
           <DialogHeader>
-            <DialogTitle className="text-white">{t("common.create")}</DialogTitle>
+            <DialogTitle className="text-white">Novo funil</DialogTitle>
           </DialogHeader>
           <div className="py-2">
             <Label className="text-slate-300">{t("pipelines.pipelineName")}</Label>
             <Input
               value={newPipelineName}
               onChange={(e) => setNewPipelineName(e.target.value)}
-              placeholder="e.g., Enterprise Sales"
+              placeholder="Ex.: Vendas pelo WhatsApp"
               className="mt-2 bg-slate-800 border-slate-700 text-white"
               onKeyDown={(e) => {
                 if (e.key === "Enter") handleCreatePipeline();
               }}
             />
             <p className="mt-2 text-xs text-slate-400">
-              Default stages (New Lead → Won) will be created automatically.
+              As etapas padrão (Novo lead → Ganho) são criadas
+              automaticamente e podem ser editadas depois.
             </p>
           </div>
           <DialogFooter className="bg-slate-900/50 border-slate-700">
@@ -432,7 +529,7 @@ export default function PipelinesPage() {
               disabled={creating || !newPipelineName.trim()}
               className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
-              {creating ? t("common.saving") : t("common.save")}
+              {creating ? t("common.saving") : "Criar funil"}
             </Button>
           </DialogFooter>
         </DialogContent>

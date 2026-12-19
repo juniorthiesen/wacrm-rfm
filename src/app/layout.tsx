@@ -17,7 +17,7 @@ export const metadata: Metadata = {
     default: "wacrm",
     template: "%s — wacrm",
   },
-  description: "Self-hostable CRM template for WhatsApp.",
+  description: "CRM para WhatsApp: caixa de entrada, contatos, funis, transmissões e automações.",
   robots: {
     index: false,
     follow: false,
@@ -55,6 +55,12 @@ const THEME_BOOT_SCRIPT = `
     var saved = localStorage.getItem(STORAGE_KEY);
     var theme = ALLOWED.indexOf(saved) !== -1 ? saved : DEFAULT;
     document.documentElement.dataset.theme = theme;
+    var lang = localStorage.getItem("wacrm-language");
+    if (lang !== "en" && lang !== "pt-BR") {
+      localStorage.setItem("wacrm-language", "pt-BR");
+      lang = "pt-BR";
+    }
+    document.documentElement.lang = lang;
   } catch (_e) {
     document.documentElement.dataset.theme = ${JSON.stringify(DEFAULT_THEME)};
   }
@@ -68,7 +74,7 @@ export default function RootLayout({
 }>) {
   return (
     <html
-      lang="en"
+      lang="pt-BR"
       data-theme={DEFAULT_THEME}
       className={`${inter.variable} h-full antialiased`}
       suppressHydrationWarning

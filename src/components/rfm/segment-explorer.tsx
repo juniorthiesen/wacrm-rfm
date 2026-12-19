@@ -171,7 +171,7 @@ export function SegmentExplorer({ segments, colors, locale }: SegmentExplorerPro
                 {t(`inbox.commerce.segments.${s.key}`)}
               </span>
               <span
-                className={`text-[11px] tabular-nums ${isActive ? "text-slate-900/80" : "text-slate-400"}`}
+                className={`text-xs tabular-nums ${isActive ? "text-slate-900/80" : "text-slate-400"}`}
               >
                 {s.count.toLocaleString(locale)} · {s.customers_pct.toFixed(1)}%
               </span>
@@ -199,7 +199,7 @@ export function SegmentExplorer({ segments, colors, locale }: SegmentExplorerPro
       {/* Contacts table */}
       <div className="mt-3 overflow-hidden rounded-lg border border-slate-800">
         <table className="w-full text-sm">
-          <thead className="bg-slate-800/50 text-left text-[11px] uppercase tracking-wide text-slate-500">
+          <thead className="bg-slate-800/50 text-left text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th className="px-3 py-2 font-medium">{t("rfm.colName")}</th>
               <th className="hidden px-3 py-2 font-medium sm:table-cell">{t("rfm.colPhone")}</th>
@@ -227,7 +227,7 @@ export function SegmentExplorer({ segments, colors, locale }: SegmentExplorerPro
                   <td className="px-3 py-2">
                     <div className="font-medium text-white">{c.name || "—"}</div>
                     {c.email && (
-                      <div className="text-[11px] text-slate-500">{c.email}</div>
+                      <div className="text-xs text-slate-500">{c.email}</div>
                     )}
                   </td>
                   <td className="hidden px-3 py-2 font-mono text-xs text-slate-400 sm:table-cell">

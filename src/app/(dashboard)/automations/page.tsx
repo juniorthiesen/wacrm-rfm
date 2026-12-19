@@ -19,7 +19,9 @@ import {
   Loader2,
   ShoppingCart,
   Link2,
+  Search,
 } from "lucide-react"
+import { Input } from "@/components/ui/input"
 
 import { createClient } from "@/lib/supabase/client"
 import { useTranslation } from "@/hooks/use-translation"
@@ -73,6 +75,8 @@ export default function AutomationsPage() {
   const [automations, setAutomations] = useState<Automation[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<Automation | null>(null)
+  const [search, setSearch] = useState("")
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all")
   const [deleting, setDeleting] = useState(false)
 
   async function load() {
@@ -85,7 +89,7 @@ export default function AutomationsPage() {
       if (fetchErr) throw fetchErr
       setAutomations((data ?? []) as Automation[])
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load automations")
+      setError("Falha ao carregar as automações. Tente de novo.")
     }
   }
 
@@ -109,20 +113,20 @@ export default function AutomationsPage() {
         prev?.map((x) => (x.id === a.id ? { ...x, is_active: !next } : x)) ?? prev,
       )
       const body = await res.json().catch(() => ({}))
-      toast.error(body?.error ?? "Failed to update")
+      toast.error(body?.error ?? "Falha ao atualizar")
       return
     }
-    toast.success(next ? "Automation activated" : "Automation paused")
+    toast.success(next ? "Automação ativada" : "Automação desativada")
   }
 
   async function duplicate(a: Automation) {
     const res = await fetch(`/api/automations/${a.id}/duplicate`, { method: "POST" })
     if (!res.ok) {
       const body = await res.json().catch(() => ({}))
-      toast.error(body?.error ?? "Failed to duplicate")
+      toast.error(body?.error ?? "Falha ao duplicar")
       return
     }
-    toast.success("Automation duplicated")
+    toast.success("Automação duplicada")
     load()
   }
 
@@ -133,10 +137,10 @@ export default function AutomationsPage() {
     setDeleting(false)
     if (!res.ok) {
       const body = await res.json().catch(() => ({}))
-      toast.error(body?.error ?? "Failed to delete")
+      toast.error(body?.error ?? "Falha ao excluir")
       return
     }
-    toast.success("Automation deleted")
+    toast.success("Automação excluída")
     setPendingDelete(null)
     load()
   }
@@ -150,7 +154,7 @@ export default function AutomationsPage() {
       <div className="flex h-64 flex-col items-center justify-center gap-2">
         <p className="text-sm text-red-400">{error}</p>
         <Button variant="outline" onClick={() => window.location.reload()}>
-          Retry
+          Tentar de novo
         </Button>
       </div>
     )
@@ -164,7 +168,17 @@ export default function AutomationsPage() {
     )
   }
 
-  const showTemplates = automations.length < 3
+  const showTemplates = automations.length < 3 && !search.trim()
+  const filtered = automations.filter((a) => {
+    if (statusFilter === "active" && !a.is_active) return false
+    if (statusFilter === "inactive" && a.is_active) return false
+    const q = search.trim().toLowerCase()
+    return (
+      !q ||
+      a.name.toLowerCase().includes(q) ||
+      (a.description ?? "").toLowerCase().includes(q)
+    )
+  })
 
   return (
     <div className="space-y-6">
@@ -173,6 +187,13 @@ export default function AutomationsPage() {
           <h1 className="text-2xl font-bold text-white">{t("automations.title")}</h1>
           <p className="mt-1 text-sm text-slate-400">
             {t("automations.subtitle")}
+          </p>
+          <p className="mt-1 max-w-2xl text-sm text-slate-500">
+            Automação reage a um gatilho e executa passos sozinha. Para
+            conversa com menu e respostas do cliente, use{" "}
+            <strong className="text-slate-300">Fluxos</strong>; para
+            atendimento com IA, o{" "}
+            <strong className="text-slate-300">Agente IA</strong>.
           </p>
         </div>
         <Button
@@ -183,6 +204,36 @@ export default function AutomationsPage() {
           {t("automations.newAutomation")}
         </Button>
       </div>
+
+      {automations.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full max-w-sm">
+            <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar automação pelo nome…"
+              aria-label="Buscar automações"
+              className="border-slate-700 bg-slate-900 pl-8 text-white placeholder:text-slate-500"
+            />
+          </div>
+          <label className="sr-only" htmlFor="automations-status-filter">
+            Filtrar por status
+          </label>
+          <select
+            id="automations-status-filter"
+            value={statusFilter}
+            onChange={(e) =>
+              setStatusFilter(e.target.value as typeof statusFilter)
+            }
+            className="h-10 rounded-md border border-slate-700 bg-slate-900 px-2 text-sm text-slate-200 focus:border-primary focus:outline-none"
+          >
+            <option value="all">Todas</option>
+            <option value="active">Ativas</option>
+            <option value="inactive">Desativadas</option>
+          </select>
+        </div>
+      )}
 
       {showTemplates && (
         <section>
@@ -209,18 +260,45 @@ export default function AutomationsPage() {
       )}
 
       {automations.length === 0 ? (
-        <div className="flex h-48 flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40">
+        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-12 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
             <Zap className="h-6 w-6 text-primary" />
           </div>
-          <p className="mt-3 text-sm font-medium text-white">{t("common.none")}</p>
-          <p className="mt-1 text-xs text-slate-400">
-            {t("automations.subtitle")}
+          <p className="mt-3 text-sm font-medium text-white">
+            Nenhuma automação ainda
           </p>
+          <p className="mt-1 max-w-md text-sm text-slate-400">
+            Comece por um modelo acima — boas-vindas, fora do horário,
+            reativação de quem sumiu — ou crie uma do zero a partir de um
+            gatilho, como palavra-chave ou novo contato.
+          </p>
+          <Button
+            onClick={() => router.push("/automations/new")}
+            className="mt-4 bg-primary text-primary-foreground hover:bg-primary/90"
+          >
+            <Plus className="h-4 w-4" />
+            {t("automations.newAutomation")}
+          </Button>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-12 text-center">
+          <p className="text-sm text-slate-300">
+            Nenhuma automação encontrada para esse filtro.
+          </p>
+          <Button
+            variant="ghost"
+            className="mt-2 text-slate-300 hover:bg-slate-800"
+            onClick={() => {
+              setSearch("")
+              setStatusFilter("all")
+            }}
+          >
+            Limpar filtros
+          </Button>
         </div>
       ) : (
         <ul className="space-y-3">
-          {automations.map((a) => (
+          {filtered.map((a) => (
             <AutomationCard
               key={a.id}
               automation={a}
@@ -239,9 +317,9 @@ export default function AutomationsPage() {
           <DialogHeader>
             <DialogTitle className="text-white">{t("common.delete")}</DialogTitle>
             <DialogDescription className="text-slate-400">
-              This permanently removes{" "}
-              <span className="text-white">{pendingDelete?.name}</span> and its execution
-              history. This cannot be undone.
+              Isso remove de vez{" "}
+              <span className="text-white">{pendingDelete?.name}</span> e o
+              histórico de execuções dela. Não dá para desfazer.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -305,12 +383,23 @@ function AutomationCard({
             <span className="truncate text-sm font-semibold text-white">
               {automation.name}
             </span>
-            {automation.is_active && (
-              <span className="relative flex h-2 w-2" aria-label="active">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
-              </span>
-            )}
+            <span
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium",
+                automation.is_active
+                  ? "border-primary/40 bg-primary/10 text-primary"
+                  : "border-slate-700 bg-slate-800 text-slate-400",
+              )}
+            >
+              <span
+                aria-hidden
+                className={cn(
+                  "h-1.5 w-1.5 rounded-full",
+                  automation.is_active ? "bg-primary" : "bg-slate-500",
+                )}
+              />
+              {automation.is_active ? "Ativa" : "Desativada"}
+            </span>
           </div>
           {automation.description && (
             <p className="mt-0.5 truncate text-xs text-slate-400">{automation.description}</p>
@@ -318,14 +407,15 @@ function AutomationCard({
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <span
               className={cn(
-                "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                "inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium",
                 meta.pillClass,
               )}
             >
-              {meta.label}
+              {t(`automations.triggerOptions.${automation.trigger_type}`)}
             </span>
             <span className="tabular-nums">
-              {automation.execution_count} runs
+              {automation.execution_count}{" "}
+              {automation.execution_count === 1 ? "execução" : "execuções"}
             </span>
           </div>
         </button>
@@ -334,13 +424,13 @@ function AutomationCard({
           <Switch
             checked={automation.is_active}
             onCheckedChange={(v) => onToggle(!!v)}
-            aria-label={automation.is_active ? "Deactivate" : "Activate"}
+            aria-label={automation.is_active ? `Desativar ${automation.name}` : `Ativar ${automation.name}`}
           />
 
           <DropdownMenu>
             <DropdownMenuTrigger
-              aria-label="Open menu"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-800 hover:text-white data-[popup-open]:bg-slate-800"
+              aria-label={`Ações de ${automation.name}`}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-800 hover:text-white data-[popup-open]:bg-slate-800"
             >
               <MoreVertical className="h-4 w-4" />
             </DropdownMenuTrigger>
@@ -351,11 +441,11 @@ function AutomationCard({
               </DropdownMenuItem>
               <DropdownMenuItem onClick={onDuplicate} className="text-slate-300 focus:bg-slate-800 focus:text-white">
                 <Copy className="h-4 w-4 mr-2" />
-                Duplicate
+                Duplicar
               </DropdownMenuItem>
               <DropdownMenuItem onClick={onLogs} className="text-slate-300 focus:bg-slate-800 focus:text-white">
                 <FileText className="h-4 w-4 mr-2" />
-                Logs
+                Execuções
               </DropdownMenuItem>
               <DropdownMenuSeparator className="bg-slate-800" />
               <DropdownMenuItem variant="destructive" onClick={onDelete}>

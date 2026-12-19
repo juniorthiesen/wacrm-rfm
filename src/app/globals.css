@@ -85,7 +85,7 @@ html[data-theme="violet"] {
   --secondary: oklch(0.22 0.01 260);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.22 0.01 260);
-  --muted-foreground: oklch(0.65 0.01 260);
+  --muted-foreground: oklch(0.72 0.01 260);
   --accent: oklch(0.22 0.01 260);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.577 0.245 27.325);
@@ -123,7 +123,7 @@ html[data-theme="emerald"] {
   --secondary: oklch(0.225 0.01 200);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.225 0.01 200);
-  --muted-foreground: oklch(0.65 0.01 200);
+  --muted-foreground: oklch(0.72 0.01 200);
   --accent: oklch(0.225 0.01 200);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.577 0.245 27.325);
@@ -160,7 +160,7 @@ html[data-theme="cobalt"] {
   --secondary: oklch(0.22 0.015 252);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.22 0.015 252);
-  --muted-foreground: oklch(0.65 0.012 252);
+  --muted-foreground: oklch(0.72 0.012 252);
   --accent: oklch(0.22 0.015 252);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.577 0.245 27.325);
@@ -197,7 +197,7 @@ html[data-theme="amber"] {
   --secondary: oklch(0.225 0.012 60);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.225 0.012 60);
-  --muted-foreground: oklch(0.66 0.01 60);
+  --muted-foreground: oklch(0.72 0.01 60);
   --accent: oklch(0.225 0.012 60);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.577 0.245 27.325);
@@ -234,7 +234,7 @@ html[data-theme="rose"] {
   --secondary: oklch(0.22 0.012 15);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.22 0.012 15);
-  --muted-foreground: oklch(0.65 0.01 15);
+  --muted-foreground: oklch(0.72 0.01 15);
   --accent: oklch(0.22 0.012 15);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.577 0.245 27.325);
@@ -289,4 +289,26 @@ html[data-theme="rose"] {
 }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background-color: var(--muted-foreground);
+}
+/* F29: respect reduced-motion globally — no infinite/looping motion,
+   near-instant transitions. Covers animate-ping/spin/pulse utilities. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Browser surfaces follow the palette instead of shipping defaults. */
+::selection {
+  background: var(--primary-soft-2, var(--primary));
+  color: var(--foreground);
+}
+input,
+textarea {
+  caret-color: var(--primary);
 }

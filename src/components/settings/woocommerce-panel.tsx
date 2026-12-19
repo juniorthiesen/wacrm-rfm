@@ -27,6 +27,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { PanelLoading } from "@/components/settings/panel-loading"
 
 interface WooConfig {
   id?: string
@@ -176,12 +177,7 @@ export function WooCommercePanel() {
   }
 
   if (loading) {
-    return (
-      <div className="flex items-center gap-2 text-sm text-slate-400">
-        <Loader2 className="h-4 w-4 animate-spin" />
-        Carregando...
-      </div>
-    )
+    return <PanelLoading />
   }
 
   return (
@@ -275,7 +271,7 @@ export function WooCommercePanel() {
                 size="icon"
                 onClick={() => setShowSecret((v) => !v)}
                 className="border-slate-700 bg-slate-800"
-                aria-label="Toggle visibility"
+                aria-label="Mostrar ou ocultar"
               >
                 {showSecret ? (
                   <EyeOff className="h-4 w-4" />
@@ -390,7 +386,7 @@ export function WooCommercePanel() {
                 size="icon"
                 onClick={() => copyToClipboard(webhookUrl, "URL")}
                 className="border-slate-700 bg-slate-800"
-                aria-label="Copy URL"
+                aria-label="Copiar URL"
               >
                 <Copy className="h-4 w-4" />
               </Button>
@@ -419,7 +415,7 @@ export function WooCommercePanel() {
                     copyToClipboard(config.webhook_secret ?? "", "Secret")
                   }
                   className="border-slate-700 bg-slate-800"
-                  aria-label="Copy Secret"
+                  aria-label="Copiar segredo"
                 >
                   <Copy className="h-4 w-4" />
                 </Button>
@@ -431,7 +427,7 @@ export function WooCommercePanel() {
                 onClick={() => save({ regenerate_secret: true })}
                 disabled={saving}
                 className="border-slate-700 bg-slate-800"
-                aria-label="Regenerate"
+                aria-label="Gerar novo"
               >
                 <RefreshCw className="h-4 w-4" />
               </Button>
@@ -480,7 +476,7 @@ export function WooCommercePanel() {
                   size="icon"
                   onClick={() => copyToClipboard(magicLoginUrl, "URL Magic Login")}
                   className="shrink-0 border-amber-500/30 bg-slate-900"
-                  aria-label="Copy Magic Login URL"
+                  aria-label="Copiar URL de login mágico"
                 >
                   <Copy className="h-4 w-4 text-amber-300" />
                 </Button>
@@ -629,9 +625,9 @@ function SyncCard({ canSync }: { canSync: boolean }) {
       </CardHeader>
       <CardContent className="space-y-3">
         {loading ? (
-          <div className="flex items-center gap-2 text-sm text-slate-400">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Carregando...
+          <div role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-slate-400">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            Carregando…
           </div>
         ) : (
           <>

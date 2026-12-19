@@ -425,7 +425,7 @@ function SegmentDonut({
           x={cx}
           y={cy - 4}
           textAnchor="middle"
-          className="fill-slate-500 text-[11px]"
+          className="fill-slate-500 text-xs"
         >
           {t("rfm.metrics.customers")}
         </text>
@@ -496,14 +496,14 @@ function RFMHeatmap({
         {[1, 2, 3, 4, 5].map((f) => (
           <div
             key={`fh-${f}`}
-            className="px-2 text-center text-[10px] uppercase tracking-wider text-slate-500"
+            className="px-2 text-center text-xs uppercase tracking-wider text-slate-500"
           >
             F{f}
           </div>
         ))}
         {[5, 4, 3, 2, 1].map((r) => (
           <div key={`row-${r}`} className="contents">
-            <div className="flex items-center justify-end pr-2 text-[10px] uppercase tracking-wider text-slate-500">
+            <div className="flex items-center justify-end pr-2 text-xs uppercase tracking-wider text-slate-500">
               R{r}
             </div>
             {[1, 2, 3, 4, 5].map((f) => {
@@ -532,7 +532,7 @@ function RFMHeatmap({
           </div>
         ))}
       </div>
-      <p className="mt-3 text-[10px] text-slate-600">
+      <p className="mt-3 text-xs text-slate-600">
         {t("rfm.heatmapLegend")}
       </p>
     </div>
@@ -583,7 +583,7 @@ function TopList({
                   <p className="truncate text-sm font-medium text-white">
                     {c.name ?? c.phone ?? c.email ?? "—"}
                   </p>
-                  <p className="text-[10px] text-slate-500">
+                  <p className="text-xs text-slate-500">
                     {c.frequency_count ?? 0}× ·{" "}
                     {c.recency_days != null ? `${c.recency_days}d` : "—"}
                   </p>

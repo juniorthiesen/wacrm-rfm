@@ -327,12 +327,12 @@ export default function KnowledgePage() {
                         {e.title}
                       </h3>
                       <span
-                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${badge.className}`}
+                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${badge.className}`}
                       >
                         {badge.label}
                       </span>
                       {!e.has_embedding && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-300">
                           <AlertCircle className="h-2.5 w-2.5" />
                           {t('aiAgent.kb.noEmbedding')}
                         </span>
