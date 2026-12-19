@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { sendTemplateMessage, uploadMedia } from '@/lib/whatsapp/meta-api'
+import { safeFetch } from '@/lib/webhooks/safe-fetch'
 import type { TemplateButton } from '@/lib/whatsapp/template-header'
 import {
   sanitizePhoneForMeta,
@@ -26,6 +27,27 @@ import {
 // raises the Hobby-plan max from 60s to 300s. Using 280s to leave headroom
 // instead of running right up against the hard cap.
 export const maxDuration = 280
+
+/** Template header media: WhatsApp caps documents at 100 MB. */
+const HEADER_MEDIA_MAX_BYTES = 100 * 1024 * 1024
+
+async function readCappedHeaderBytes(response: Response): Promise<Buffer> {
+  if (!response.body) return Buffer.alloc(0)
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > HEADER_MEDIA_MAX_BYTES) {
+      await reader.cancel().catch(() => {})
+      throw new Error('header media exceeds 100 MB')
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks)
+}
 
 // Keep a run comfortably under maxDuration: at ~750ms/Meta-call (observed),
 // 280s of sequential sends fits ~370; 300 leaves margin for per-campaign
@@ -208,11 +230,14 @@ export async function GET(request: Request) {
       tpl.header_content
     ) {
       try {
-        const imgRes = await fetch(tpl.header_content as string, {
+        // Stored header URL is operator/Meta-influenced: SSRF-guarded
+        // with re-checked redirects, and the body is capped while
+        // streaming instead of buffered unbounded.
+        const imgRes = await safeFetch(tpl.header_content as string, {
           signal: AbortSignal.timeout(15_000),
         })
         if (!imgRes.ok) throw new Error(`header fetch ${imgRes.status}`)
-        const buf = Buffer.from(await imgRes.arrayBuffer())
+        const buf = await readCappedHeaderBytes(imgRes)
         const mime = imgRes.headers.get('content-type') || 'image/jpeg'
         const mediaId = await uploadMedia({
           phoneNumberId: config.phone_number_id,

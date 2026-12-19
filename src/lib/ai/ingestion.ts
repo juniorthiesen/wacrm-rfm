@@ -18,6 +18,8 @@
 /** Target characters per chunk. KB rows the model actually reads as
  *  context — too small means too many rows match for a single answer,
  *  too large means lost specificity. ~800 chars ≈ 200 tokens. */
+import { safeFetch } from '@/lib/webhooks/safe-fetch'
+
 const TARGET_CHUNK_CHARS = 800
 const MAX_CHUNK_CHARS = 1400
 const MIN_CHUNK_CHARS = 80
@@ -161,8 +163,8 @@ export async function fetchTextFromUrl(
   const timer = setTimeout(() => controller.abort(), timeoutMs)
 
   try {
-    const resp = await fetch(u.toString(), {
-      redirect: 'follow',
+    // User-supplied URL: SSRF-guarded, each redirect hop re-checked.
+    const resp = await safeFetch(u.toString(), {
       signal: controller.signal,
       headers: {
         // Some sites refuse default Node user-agents.

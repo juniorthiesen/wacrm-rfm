@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
+import { getMediaUrl, openMediaStream } from '@/lib/whatsapp/meta-api'
+import { isMetaMediaId } from '@/lib/whatsapp/meta-media-url'
+import { mediaProxyHeaders } from '@/lib/media/proxy-response-headers'
+import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { decrypt } from '@/lib/whatsapp/encryption'
 
 export async function GET(
@@ -10,9 +13,9 @@ export async function GET(
   try {
     const { mediaId } = await params
 
-    if (!mediaId) {
+    if (!mediaId || !isMetaMediaId(mediaId)) {
       return NextResponse.json(
-        { error: 'Media ID is required' },
+        { error: 'Invalid media ID' },
         { status: 400 }
       )
     }
@@ -30,6 +33,11 @@ export async function GET(
         { status: 401 }
       )
     }
+
+    // Each call fans out to Meta (lookup + download). Budget it per
+    // user so a script can't use the proxy as a Meta bandwidth pump.
+    const limit = checkRateLimit(`whatsapp-media:${user.id}`, RATE_LIMITS.whatsappMedia)
+    if (!limit.success) return rateLimitResponse(limit)
 
     // Fetch and decrypt WhatsApp config
     const { data: config, error: configError } = await supabase
@@ -50,19 +58,21 @@ export async function GET(
     // Get the download URL from Meta
     const mediaInfo = await getMediaUrl({ mediaId, accessToken })
 
-    // Download the binary data
-    const { buffer, contentType } = await downloadMedia({
+    // Stream the binary through a byte-capped pipe instead of
+    // buffering up to 100 MB per request. Headers neutralize active
+    // content (HTML/SVG/XML from a customer) on the app origin and
+    // keep the authenticated response out of shared caches.
+    const { stream, contentType, contentLength } = await openMediaStream({
       downloadUrl: mediaInfo.url,
       accessToken,
     })
 
-    return new Response(new Uint8Array(buffer), {
-      status: 200,
-      headers: {
-        'Content-Type': contentType || mediaInfo.mimeType || 'application/octet-stream',
-        'Cache-Control': 'public, max-age=86400',
-      },
-    })
+    const headers: Record<string, string> = {
+      ...mediaProxyHeaders(mediaId, contentType || mediaInfo.mimeType),
+    }
+    if (contentLength !== null) headers['Content-Length'] = String(contentLength)
+
+    return new Response(stream, { status: 200, headers })
   } catch (error) {
     console.error('Error in WhatsApp media GET:', error)
     return NextResponse.json(

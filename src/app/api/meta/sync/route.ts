@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import type { MetaSyncResult } from '@/lib/mensurar/types'
+import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
+import { parseMetaGraphUrl } from '@/lib/whatsapp/meta-media-url'
 
 // Meta Marketing API version
 const META_API_VERSION = 'v23.0'
@@ -39,6 +41,10 @@ export async function POST(req: Request) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+
+    // Calls Meta — per-user admin budget.
+    const limit = checkRateLimit(`whatsapp-admin:${user.id}`, RATE_LIMITS.whatsappAdmin)
+    if (!limit.success) return rateLimitResponse(limit)
 
     // Load config
     const { data: config } = await db
@@ -82,7 +88,9 @@ export async function POST(req: Request) {
       `&access_token=${encodeURIComponent(config.access_token)}&limit=500`
 
     while (url) {
-      const resp = await fetch(url)
+      // paging.next comes from Meta's body and the URL carries the
+      // access token — only ever fetch graph.facebook.com.
+      const resp = await fetch(parseMetaGraphUrl(url), { redirect: 'manual' })
       if (!resp.ok) {
         const errBody = await resp.text()
         return NextResponse.json(
@@ -183,7 +191,7 @@ export async function GET() {
       `?fields=name,currency,account_status` +
       `&access_token=${encodeURIComponent(config.access_token)}`
 
-    const resp = await fetch(url)
+    const resp = await fetch(parseMetaGraphUrl(url), { redirect: 'manual' })
     if (!resp.ok) {
       const errBody = await resp.text()
       return NextResponse.json({ ok: false, error: errBody })

@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { decrypt } from '@/lib/whatsapp/encryption'
+import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
+import { parseMetaGraphUrl } from '@/lib/whatsapp/meta-media-url'
 
 /**
  * Sync message templates from Meta → local message_templates table.
@@ -112,6 +114,10 @@ export async function POST() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
+    // Calls Meta — per-user admin budget.
+    const limit = checkRateLimit(`whatsapp-admin:${user.id}`, RATE_LIMITS.whatsappAdmin)
+    if (!limit.success) return rateLimitResponse(limit)
+
     // whatsapp_config holds waba_id + encrypted access_token.
     const { data: config, error: configError } = await supabase
       .from('whatsapp_config')
@@ -154,8 +160,11 @@ export async function POST() {
 
     while (nextUrl && pageCount < PAGE_CAP) {
       pageCount++
-      const metaRes: Response = await fetch(nextUrl, {
+      // paging.next comes from Meta's body — only ever send the
+      // token to graph.facebook.com, and don't follow redirects.
+      const metaRes: Response = await fetch(parseMetaGraphUrl(nextUrl), {
         headers: { Authorization: `Bearer ${accessToken}` },
+        redirect: 'manual',
       })
 
       if (!metaRes.ok) {

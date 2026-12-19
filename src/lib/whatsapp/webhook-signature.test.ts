@@ -67,3 +67,18 @@ describe("verifyMetaWebhookSignature", () => {
     });
   });
 });
+
+import { verifyTokenMatches } from "./webhook-signature";
+
+describe("verifyTokenMatches", () => {
+  it("accepts the exact token", () => {
+    expect(verifyTokenMatches("s3cret-token", "s3cret-token")).toBe(true);
+  });
+
+  it("rejects wrong tokens, including different lengths and prefixes", () => {
+    expect(verifyTokenMatches("s3cret-token", "wrong")).toBe(false);
+    expect(verifyTokenMatches("s3cret-token", "s3cret-toke")).toBe(false);
+    expect(verifyTokenMatches("s3cret-token", "s3cret-token-extra")).toBe(false);
+    expect(verifyTokenMatches("s3cret-token", "")).toBe(false);
+  });
+});
