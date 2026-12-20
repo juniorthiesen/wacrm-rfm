@@ -151,6 +151,13 @@ export async function POST(request: Request) {
         { status: 400 }
       )
     }
+    // IDs are interpolated into Graph URL paths — numeric only (T1b).
+    if (!/^\d+$/.test(String(phone_number_id)) || (waba_id && !/^\d+$/.test(String(waba_id)))) {
+      return NextResponse.json(
+        { error: 'phone_number_id and waba_id must be numeric' },
+        { status: 400 }
+      )
+    }
 
     // Reject if another user has already claimed this phone_number_id.
     // wacrm is single-tenant-per-WhatsApp-number — letting two users

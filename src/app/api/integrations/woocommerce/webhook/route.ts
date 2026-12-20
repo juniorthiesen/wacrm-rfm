@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { decryptWebhookSecret } from "@/lib/commerce/credentials";
 import crypto from "crypto";
 import { createClient } from "@supabase/supabase-js";
 import { recalculateUserRFM } from "@/lib/rfm/engine";
@@ -463,6 +464,8 @@ export async function POST(request: Request) {
       );
     }
 
+    const webhookSecret = decryptWebhookSecret(config.webhook_secret) ?? "";
+
     // 2a. Form-data branch — third-party WC plugins (Funnelkit /
     // BuildwooFunnels Cart Abandonment Recovery) deliver as either
     // multipart/form-data or application/x-www-form-urlencoded. They
@@ -483,7 +486,7 @@ export async function POST(request: Request) {
         );
       }
       const tBuf = Buffer.from(tokenQ);
-      const sBuf = Buffer.from(config.webhook_secret);
+      const sBuf = Buffer.from(webhookSecret);
       const ok = tBuf.length === sBuf.length && crypto.timingSafeEqual(tBuf, sBuf);
       if (!ok) {
         console.warn("[woocommerce-webhook] Token query auth failed (form)");
@@ -530,7 +533,7 @@ export async function POST(request: Request) {
 
     if (signature) {
       const computedSignature = crypto
-        .createHmac("sha256", config.webhook_secret)
+        .createHmac("sha256", webhookSecret)
         .update(rawBody)
         .digest("base64");
       // Use timingSafeEqual to avoid leaking the secret via response-
@@ -546,7 +549,7 @@ export async function POST(request: Request) {
       }
     } else if (tokenQuery) {
       const t = Buffer.from(tokenQuery);
-      const s = Buffer.from(config.webhook_secret);
+      const s = Buffer.from(webhookSecret);
       const ok = t.length === s.length && crypto.timingSafeEqual(t, s);
       if (!ok) {
         console.warn("[woocommerce-webhook] Token query auth failed");
