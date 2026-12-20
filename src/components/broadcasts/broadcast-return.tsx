@@ -4,6 +4,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { toast } from 'sonner';
 import { Loader2, TrendingUp } from 'lucide-react';
+import {
+  formatCurrencyBRL,
+  formatMultiplier,
+  formatNumber,
+  formatPercent,
+} from '@/lib/format';
 
 // Retorno da campanha: conversão atribuída (pedidos pagos por quem
 // recebeu, dentro da janela) + custo (custo/msg × enviadas) → ROAS e
@@ -26,8 +32,7 @@ interface Performance {
   revenue_all: number;
 }
 
-const brl = (v: number) =>
-  new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v || 0);
+const brl = (v: number) => formatCurrencyBRL(v || 0);
 
 export function BroadcastReturn({
   broadcastId,
@@ -124,15 +129,15 @@ export function BroadcastReturn({
         <>
           {/* Conversão + retorno */}
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Metric label="Compradores" value={perf.buyers.toLocaleString('pt-BR')}
-              sub={`${convRate.toFixed(1)}% das enviadas`} />
+            <Metric label="Compradores" value={formatNumber(perf.buyers)}
+              sub={`${formatPercent(convRate)} das enviadas`} />
             <Metric label="Receita atribuída" value={brl(revenue)}
-              sub={`${perf.paid_orders} pedido(s) pago(s)`} highlight />
+              sub={`${formatNumber(perf.paid_orders)} pedido(s) pago(s)`} highlight />
             <Metric label="Custo estimado" value={brl(cost)}
-              sub={`${perf.sent.toLocaleString('pt-BR')} msgs enviadas`} />
+              sub={`${formatNumber(perf.sent)} msgs enviadas`} />
             <Metric
               label="ROAS"
-              value={roas != null ? `${roas.toFixed(1)}x` : '—'}
+              value={roas != null ? formatMultiplier(roas, { fractionDigits: 1 }) : '—'}
               sub={`Lucro ${brl(profit)}`}
               highlight={roas != null && roas >= 1}
             />

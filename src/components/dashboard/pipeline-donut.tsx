@@ -6,6 +6,7 @@ import { EmptyState } from './empty-state'
 import { Skeleton } from './skeleton'
 import { useTranslation } from '@/hooks/use-translation'
 import { translateStageName } from '@/lib/i18n/translations'
+import { formatCurrencyBRLCompact, formatNumber } from '@/lib/format'
 
 interface PipelineDonutProps {
   data: PipelineDonutData | null
@@ -46,10 +47,10 @@ export function PipelineDonut({ data, loading }: PipelineDonutProps) {
                   />
                   <span className="flex-1 truncate text-slate-300">{translateStageName(s.name, t)}</span>
                   <span className="text-slate-500 tabular-nums">
-                    {s.dealCount === 1 ? t('dashboard.oneDeal') : t('dashboard.multipleDeals').replace('{count}', String(s.dealCount))}
+                    {s.dealCount === 1 ? t('dashboard.oneDeal') : t('dashboard.multipleDeals').replace('{count}', formatNumber(s.dealCount, { locale }))}
                   </span>
                   <span className="w-20 text-right text-slate-300 tabular-nums">
-                    {formatCurrencyShort(s.totalValue, locale)}
+                    {formatCurrencyBRLCompact(s.totalValue, { locale })}
                   </span>
                 </li>
               ))}
@@ -125,7 +126,7 @@ function Donut({ data, locale, t }: { data: PipelineDonutData; locale: string; t
           textAnchor="middle"
           className="fill-white text-[18px] font-semibold tabular-nums"
         >
-          {formatCurrencyShort(data.totalValue, locale)}
+          {formatCurrencyBRLCompact(data.totalValue, { locale })}
         </text>
       </svg>
     </div>
@@ -141,10 +142,3 @@ function arcPath(cx: number, cy: number, r: number, startRad: number, endRad: nu
   return `M ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2}`
 }
 
-function formatCurrencyShort(v: number, locale: string): string {
-  void locale
-  const prefix = 'R$ ' // amounts are BRL regardless of UI language
-  if (v >= 1_000_000) return `${prefix}${(v / 1_000_000).toFixed(1)}M`
-  if (v >= 1_000) return `${prefix}${(v / 1_000).toFixed(1)}k`
-  return `${prefix}${v.toFixed(0)}`
-}

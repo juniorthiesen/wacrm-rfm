@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { Broadcast, BroadcastRecipient } from '@/types';
 import { Users, ArrowRight, RefreshCw } from 'lucide-react';
+import { formatNumber } from '@/lib/format';
 
 interface Segment {
   key: string;
@@ -125,7 +126,7 @@ export function BroadcastRetargeting({ broadcast, recipients }: Props) {
                 <p className="text-sm font-semibold text-white">Próximo lote</p>
                 <p className="text-xs text-slate-400">
                   Mesma audiência desta campanha, excluindo os{' '}
-                  {recipients.length.toLocaleString('pt-BR')} contatos já enviados.
+                  {formatNumber(recipients.length)} contatos já enviados.
                   Atinge apenas quem entrou no filtro depois do último envio.
                 </p>
               </div>
@@ -164,7 +165,7 @@ export function BroadcastRetargeting({ broadcast, recipients }: Props) {
                 <p className="mt-0.5 text-xs opacity-70">{seg.description}</p>
                 <div className="mt-3 flex items-center justify-between">
                   <span className="text-lg font-bold tabular-nums">
-                    {seg.contacts.length.toLocaleString('pt-BR')}
+                    {formatNumber(seg.contacts.length)}
                   </span>
                   <button
                     onClick={() => handleRetarget(seg)}

@@ -5,6 +5,11 @@ import { useTranslation } from '@/hooks/use-translation'
 import { MetricCard } from '@/components/dashboard/metric-card'
 import { SkeletonCard } from '@/components/dashboard/skeleton'
 import type { RepurchaseMetrics } from '@/lib/dashboard/types'
+import {
+  formatCurrencyBRL,
+  formatNumber,
+  formatPercent,
+} from '@/lib/format'
 
 /**
  * Repurchase cockpit on the main dashboard. Surfaces the strategy's
@@ -51,31 +56,31 @@ export function RepurchaseSection({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <MetricCard
               title={t('dashboard.repurchase.repeatRate')}
-              value={`${formatPct(data.repeat_rate, locale)}%`}
+              value={formatPct(data.repeat_rate, locale)}
               icon={Repeat}
               subtitle={t('dashboard.repurchase.repeatRateHint')
-                .replace('{count}', data.repeat_customers.toLocaleString(locale))
-                .replace('{total}', data.total_customers.toLocaleString(locale))}
+                .replace('{count}', formatNumber(data.repeat_customers, { locale }))
+                .replace('{total}', formatNumber(data.total_customers, { locale }))}
             />
             <MetricCard
               title={t('dashboard.repurchase.window90')}
-              value={`${formatPct(windowRate(data, 90), locale)}%`}
+              value={formatPct(windowRate(data, 90), locale)}
               icon={CalendarClock}
               subtitle={t('dashboard.repurchase.windowEligible').replace(
                 '{count}',
-                windowEligible(data, 90).toLocaleString(locale),
+                formatNumber(windowEligible(data, 90), { locale }),
               )}
             />
             <MetricCard
               title={t('dashboard.repurchase.avgTicket')}
-              value={formatCurrency(data.avg_ticket, locale)}
+              value={formatCurrencyBRL(data.avg_ticket, { locale, cents: false })}
               icon={Ticket}
             />
             <MetricCard
               title={t('dashboard.repurchase.ordersPerCustomer')}
-              value={data.avg_orders_per_customer.toLocaleString(locale, {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
+              value={formatNumber(data.avg_orders_per_customer, {
+                locale,
+                fractionDigits: 2,
               })}
               icon={ShoppingBag}
             />
@@ -134,7 +139,7 @@ function Ladder({
                 {t(`dashboard.repurchase.${r.key}`)}
               </span>
               <span className="tabular-nums text-slate-400">
-                {r.count.toLocaleString(locale)} {t('dashboard.repurchase.customers')}
+                {formatNumber(r.count, { locale })} {t('dashboard.repurchase.customers')}
               </span>
             </div>
             <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-slate-800">
@@ -152,11 +157,11 @@ function Ladder({
       {/* Conversion callouts */}
       <div className="mt-4 grid grid-cols-2 gap-3">
         <ConvChip
-          value={`${formatPct(data.conversion.to_2nd, locale)}%`}
+          value={formatPct(data.conversion.to_2nd, locale)}
           label={t('dashboard.repurchase.toSecond')}
         />
         <ConvChip
-          value={`${formatPct(data.conversion.to_3rd, locale)}%`}
+          value={formatPct(data.conversion.to_3rd, locale)}
           label={t('dashboard.repurchase.toThird')}
         />
       </div>
@@ -206,9 +211,9 @@ function Windows({
                 )}
               </span>
               <span className="tabular-nums text-slate-400">
-                {formatPct(w.rate, locale)}% ·{' '}
+                {formatPct(w.rate, locale)} ·{' '}
                 <span className="text-slate-600">
-                  {w.repurchased.toLocaleString(locale)}/{w.eligible.toLocaleString(locale)}
+                  {formatNumber(w.repurchased, { locale })}/{formatNumber(w.eligible, { locale })}
                 </span>
               </span>
             </div>
@@ -236,19 +241,10 @@ function windowEligible(data: RepurchaseMetrics, days: number): number {
 }
 
 function formatPct(v: number, locale: string): string {
-  // pt-BR decimal comma (27,3%), matching the rest of the dashboard.
-  // RPC already rounds to 1 decimal; maximumFractionDigits drops ".0".
-  return new Intl.NumberFormat(locale, {
-    maximumFractionDigits: 1,
-  }).format(v)
-}
-
-function formatCurrency(v: number, locale: string): string {
-  const isPt = locale.startsWith('pt')
-  return new Intl.NumberFormat(isPt ? 'pt-BR' : locale, {
-    style: 'currency',
-    currency: 'BRL', // amounts are BRL regardless of UI language
+  // RPC already rounds to 1 decimal; minimumFractionDigits 0 drops ",0".
+  return formatPercent(v, {
+    locale,
     minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(v)
+    maximumFractionDigits: 1,
+  })
 }
