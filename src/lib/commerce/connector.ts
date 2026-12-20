@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { decryptCredentials } from "./credentials";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createWooCoupon } from "./woo-coupons";
 
@@ -73,7 +74,7 @@ export async function loadStoreConnector(
   if (error) throw new Error(`[connector] could not load integration: ${error.message}`);
   if (!data || data.status !== "active") return null;
 
-  const credentials = (data.credentials ?? {}) as { consumer_key?: string; consumer_secret?: string };
+  const credentials = decryptCredentials(data.credentials);
   if (!data.store_url || !credentials.consumer_key || !credentials.consumer_secret) return null;
 
   const cfg = {
