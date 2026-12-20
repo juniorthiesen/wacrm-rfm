@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { formatCurrencyBRL } from "@/lib/format";
 
 interface OrderLineItem {
   id: string | number;
@@ -617,7 +618,7 @@ export default function TrocaPage() {
                       </label>
                       <div className="text-xs text-slate-500 mt-0.5">
                         Tamanho original da compra: <strong className="text-slate-700">{it.original_size}</strong>
-                        {it.price ? ` · R$ ${it.price.toFixed(2)}` : ""}
+                        {it.price ? ` · ${formatCurrencyBRL(it.price)}` : ""}
                       </div>
 
                       {it.selected && (
