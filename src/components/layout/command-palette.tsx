@@ -133,7 +133,7 @@ export function CommandPalette() {
   } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
 
   const handleOpenChange = (next: boolean) => {
     if (next) {
@@ -222,7 +222,7 @@ export function CommandPalette() {
         if (!cancelled) {
           setRecordSearch({
             query: searchedQuery,
-            results: buildRecordResults(contacts, conversations),
+            results: buildRecordResults(contacts, conversations, undefined, locale),
           });
         }
       } catch {
@@ -236,7 +236,7 @@ export function CommandPalette() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [open, query]);
+  }, [open, query, locale]);
 
   const trimmedQuery = normalizeRecordQuery(query);
   const recordResults =

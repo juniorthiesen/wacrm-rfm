@@ -186,6 +186,21 @@ describe('buildRecordResults', () => {
     expect(results[0].id).toBe('conversation-v9');
   });
 
+  it('preview de template/mídia vira rótulo amigável, sem marcador cru', () => {
+    const results = buildRecordResults(
+      [{ id: 'c1', name: 'Maria Silva', phone: null }],
+      [
+        {
+          id: 'v1',
+          contact_id: 'c1',
+          last_message_text: '[template:boas_vindas]',
+          last_message_at: '2026-12-20T10:00:00Z',
+        },
+      ]
+    );
+    expect(results[0].sublabel).toBe('📋 Modelo: boas_vindas');
+  });
+
   it('sem registros, lista vazia', () => {
     expect(buildRecordResults([], [])).toEqual([]);
   });
