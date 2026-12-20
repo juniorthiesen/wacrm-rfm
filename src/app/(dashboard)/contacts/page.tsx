@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { dedupedTagList } from '@/lib/tags/dedupe';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { useTranslation } from '@/hooks/use-translation';
 import { toast } from 'sonner';
@@ -49,6 +49,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatPhone } from '@/lib/contacts/phone';
+import { formatNumber } from '@/lib/format';
 import { ContactForm } from '@/components/contacts/contact-form';
 import { ContactDetailView } from '@/components/contacts/contact-detail-view';
 import { ImportModal } from '@/components/contacts/import-modal';
@@ -62,7 +63,12 @@ interface ContactWithTags extends Contact {
 export default function ContactsPage() {
   const supabase = createClient();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { t, locale } = useTranslation();
+  // Deep-link `?contact=<id>` (busca Cmd+K): abre o detalhe direto,
+  // mesmo contrato do `?c=` do inbox. Sem Suspense próprio, como as
+  // demais páginas do dashboard que leem searchParams.
+  const deepLinkContactId = searchParams.get('contact');
 
   const [contacts, setContacts] = useState<ContactWithTags[]>([]);
   // Contact id whose conversation is being opened (find-or-create in
@@ -86,6 +92,17 @@ export default function ContactsPage() {
   const [editContactTags, setEditContactTags] = useState<ContactTag[]>([]);
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailContactId, setDetailContactId] = useState<string | null>(null);
+  // Último valor de ?contact= já aplicado: abre uma vez por id, sem
+  // reabrir quando o usuário fecha o detalhe com o param ainda na URL.
+  const [seenDeepLinkContactId, setSeenDeepLinkContactId] =
+    useState<string | null>(null);
+  if (deepLinkContactId !== seenDeepLinkContactId) {
+    setSeenDeepLinkContactId(deepLinkContactId);
+    if (deepLinkContactId) {
+      setDetailContactId(deepLinkContactId);
+      setDetailOpen(true);
+    }
+  }
   const [importOpen, setImportOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Contact | null>(null);
@@ -216,6 +233,16 @@ export default function ContactsPage() {
     setDetailOpen(true);
   }
 
+  function handleDetailOpenChange(next: boolean) {
+    setDetailOpen(next);
+    if (!next && deepLinkContactId) {
+      // Limpa o ?contact= ao fechar: refresh não reabre o detalhe e
+      // buscar o mesmo contato no Cmd+K volta a abrir (URL muda).
+      setSeenDeepLinkContactId(null);
+      router.replace('/contacts', { scroll: false });
+    }
+  }
+
   // Open (or create) the contact's inbox thread and jump to it. The
   // composer there enforces the 24h-window rule — free text when open,
   // template picker when expired — so nothing extra is needed here.
@@ -325,7 +352,7 @@ export default function ContactsPage() {
             phone: c.phone,
             name: c.name ?? undefined,
           })),
-          label: `Seleção de contatos (${withPhone.length})`,
+          label: `Seleção de contatos (${formatNumber(withPhone.length, { locale })})`,
         }),
       );
     } catch {
@@ -351,7 +378,7 @@ export default function ContactsPage() {
         <div>
           <h1 className="text-2xl font-bold text-white">{t("contacts.title")}</h1>
           <p className="text-sm text-slate-400 mt-1">
-            {t("contacts.subtitle")} {totalCount > 0 && `${totalCount} ${t("contacts.title").toLowerCase()}.`}
+            {t("contacts.subtitle")} {totalCount > 0 && `${formatNumber(totalCount, { locale })} ${t("contacts.title").toLowerCase()}.`}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -698,8 +725,9 @@ export default function ContactsPage() {
       {totalPages > 1 && (
         <div className="flex items-center justify-between">
           <p className="text-xs text-slate-500">
-            Mostrando {page * PAGE_SIZE + 1}-{Math.min((page + 1) * PAGE_SIZE, totalCount)} de{' '}
-            {totalCount}
+            Mostrando {formatNumber(page * PAGE_SIZE + 1, { locale })}-
+            {formatNumber(Math.min((page + 1) * PAGE_SIZE, totalCount), { locale })} de{' '}
+            {formatNumber(totalCount, { locale })}
           </p>
           <div className="flex items-center gap-1">
             <Button
@@ -713,7 +741,7 @@ export default function ContactsPage() {
               <ChevronLeft className="size-4" />
             </Button>
             <span className="text-xs text-slate-400 px-2">
-              {page + 1} / {totalPages}
+              {formatNumber(page + 1, { locale })} / {formatNumber(totalPages, { locale })}
             </span>
             <Button
               variant="outline"
@@ -744,7 +772,7 @@ export default function ContactsPage() {
       {/* Contact Detail Sheet */}
       <ContactDetailView
         open={detailOpen}
-        onOpenChange={setDetailOpen}
+        onOpenChange={handleDetailOpenChange}
         contactId={detailContactId}
         onUpdated={fetchContacts}
       />

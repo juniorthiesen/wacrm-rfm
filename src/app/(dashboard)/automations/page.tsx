@@ -46,6 +46,7 @@ import {
 import { type TemplateSlug } from "@/lib/automations/templates"
 import { triggerMeta } from "@/lib/automations/trigger-meta"
 import { cn } from "@/lib/utils"
+import { formatNumber } from "@/lib/format"
 
 const TEMPLATE_ORDER: TemplateSlug[] = [
   "welcome_message",
@@ -362,7 +363,7 @@ function AutomationCard({
   onDelete: () => void
 }) {
   const meta = triggerMeta(automation.trigger_type)
-  const { t } = useTranslation()
+  const { t, locale } = useTranslation()
 
   return (
     <li className="rounded-xl border border-slate-800 bg-slate-900 transition-colors hover:border-slate-700">
@@ -414,7 +415,7 @@ function AutomationCard({
               {t(`automations.triggerOptions.${automation.trigger_type}`)}
             </span>
             <span className="tabular-nums">
-              {automation.execution_count}{" "}
+              {formatNumber(automation.execution_count, { locale })}{" "}
               {automation.execution_count === 1 ? "execução" : "execuções"}
             </span>
           </div>

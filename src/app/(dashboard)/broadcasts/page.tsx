@@ -17,6 +17,7 @@ import {
 import { Radio, Plus } from 'lucide-react';
 import { getBroadcastStatus } from '@/lib/broadcast-status';
 import { deriveBroadcastStatus } from '@/lib/broadcasts/derived-status';
+import { formatNumber, formatPercent } from '@/lib/format';
 
 /**
  * Poll cadence while any broadcast is sending. Kept modest so we don't
@@ -34,9 +35,11 @@ function RateCell({
   value,
   total,
   color,
+  locale,
 }: {
   value: number;
   total: number;
+  locale: string;
   /** Tailwind bg class for the fill, e.g. "bg-primary" */
   color: string;
 }) {
@@ -44,7 +47,7 @@ function RateCell({
   return (
     <div className="flex items-center gap-2">
       <span className="w-10 text-right text-xs tabular-nums text-slate-300">
-        {pct}%
+        {formatPercent(pct, { locale, fractionDigits: 0 })}
       </span>
       <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-800">
         <div
@@ -245,13 +248,14 @@ export default function BroadcastsPage() {
                       {broadcast.template_name}
                     </TableCell>
                     <TableCell className="hidden text-right text-slate-300 tabular-nums sm:table-cell">
-                      {broadcast.total_recipients}
+                      {formatNumber(broadcast.total_recipients, { locale })}
                     </TableCell>
                     <TableCell className="hidden lg:table-cell">
                       <RateCell
                         value={broadcast.delivered_count}
                         total={broadcast.total_recipients}
                         color="bg-primary"
+                        locale={locale}
                       />
                     </TableCell>
                     <TableCell className="hidden lg:table-cell">
@@ -259,6 +263,7 @@ export default function BroadcastsPage() {
                         value={broadcast.read_count}
                         total={broadcast.total_recipients}
                         color="bg-blue-500"
+                        locale={locale}
                       />
                     </TableCell>
                     <TableCell className="hidden xl:table-cell">
@@ -266,6 +271,7 @@ export default function BroadcastsPage() {
                         value={broadcast.replied_count}
                         total={broadcast.total_recipients}
                         color="bg-indigo-500"
+                        locale={locale}
                       />
                     </TableCell>
                     <TableCell>

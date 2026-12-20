@@ -59,6 +59,7 @@ const RECIPIENT_STATUS_LABELS: Record<string, string> = {
   failed: 'Falhou',
 };
 import { BroadcastRetargeting } from '@/components/broadcasts/broadcast-retargeting';
+import { formatNumber, formatPercent, formatPhoneBR } from '@/lib/format';
 
 interface StatCardProps {
   label: string;
@@ -76,9 +77,9 @@ function StatCard({ label, value, total, icon, color }: StatCardProps) {
         <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${color}`}>
           {icon}
         </div>
-        <span className="text-xs text-slate-500">{pct}%</span>
+        <span className="text-xs text-slate-500">{formatPercent(pct, { fractionDigits: 0 })}</span>
       </div>
-      <p className="mt-3 text-2xl font-bold text-white">{value.toLocaleString()}</p>
+      <p className="mt-3 text-2xl font-bold text-white">{formatNumber(value)}</p>
       <p className="text-xs text-slate-400">{label}</p>
     </div>
   );
@@ -118,9 +119,9 @@ function FunnelChart({ steps }: { steps: FunnelStep[] }) {
                   style={{ width: `${pctOfMax}%` }}
                 />
                 <span className="absolute inset-0 flex items-center px-3 text-xs font-medium text-white">
-                  {step.value.toLocaleString()}
+                  {formatNumber(step.value)}
                   <span className="ml-2 text-slate-300/80">
-                    ({pctOfSent}%)
+                    ({formatPercent(pctOfSent, { fractionDigits: 0 })})
                   </span>
                 </span>
               </div>
@@ -527,8 +528,8 @@ export default function BroadcastDetailPage() {
       <div className="rounded-xl border border-slate-800 bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3">
           <h2 className="text-sm font-medium text-white">
-            Destinatários ({filteredRecipients.length}
-            {statusFilter !== 'all' ? ` de ${recipients.length}` : ''})
+            Destinatários ({formatNumber(filteredRecipients.length)}
+            {statusFilter !== 'all' ? ` de ${formatNumber(recipients.length)}` : ''})
           </h2>
           <div className="flex items-center gap-2">
             <DropdownMenu>
@@ -626,7 +627,7 @@ export default function BroadcastDetailPage() {
                         {recipient.contact?.name ?? 'Sem nome'}
                       </TableCell>
                       <TableCell className="text-slate-300">
-                        {recipient.contact?.phone ?? '-'}
+                        {formatPhoneBR(recipient.contact?.phone) || '-'}
                       </TableCell>
                       <TableCell>
                         <span
