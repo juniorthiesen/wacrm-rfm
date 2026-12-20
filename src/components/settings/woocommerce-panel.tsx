@@ -33,7 +33,11 @@ interface WooConfig {
   id?: string
   store_url: string
   status: "active" | "inactive"
+  /** Only after explicit reveal; config API returns presence flags. */
   webhook_secret: string | null
+  has_webhook_secret: boolean
+  has_consumer_key: boolean
+  has_consumer_secret: boolean
   credentials: {
     consumer_key?: string
     consumer_secret?: string
@@ -44,7 +48,23 @@ const empty: WooConfig = {
   store_url: "",
   status: "inactive",
   webhook_secret: null,
+  has_webhook_secret: false,
+  has_consumer_key: false,
+  has_consumer_secret: false,
   credentials: {},
+}
+
+function fromApi(c: Record<string, unknown>): WooConfig {
+  return {
+    id: c.id as string | undefined,
+    store_url: (c.store_url as string) ?? "",
+    status: (c.status as "active" | "inactive") ?? "inactive",
+    webhook_secret: null,
+    has_webhook_secret: !!c.has_webhook_secret,
+    has_consumer_key: !!c.has_consumer_key,
+    has_consumer_secret: !!c.has_consumer_secret,
+    credentials: {},
+  }
 }
 
 export function WooCommercePanel() {
@@ -69,15 +89,7 @@ export function WooCommercePanel() {
     ]).then(([{ data }, configRes]) => {
       if (cancelled) return
       setUserId(data.user?.id ?? null)
-      if (configRes.config) {
-        setConfig({
-          id: configRes.config.id,
-          store_url: configRes.config.store_url ?? "",
-          status: configRes.config.status ?? "inactive",
-          webhook_secret: configRes.config.webhook_secret ?? null,
-          credentials: configRes.config.credentials ?? {},
-        })
-      }
+      if (configRes.config) setConfig(fromApi(configRes.config))
       setLoading(false)
     })
     return () => {
@@ -116,11 +128,12 @@ export function WooCommercePanel() {
         store_url: payload.store_url ?? config.store_url,
         status: payload.status ?? config.status,
       }
-      if (credentials.consumer_key !== undefined) {
-        body.consumer_key = credentials.consumer_key
+      // Blank = keep stored (server never returns the secret).
+      if (credentials.consumer_key?.trim()) {
+        body.consumer_key = credentials.consumer_key.trim()
       }
-      if (credentials.consumer_secret !== undefined) {
-        body.consumer_secret = credentials.consumer_secret
+      if (credentials.consumer_secret?.trim()) {
+        body.consumer_secret = credentials.consumer_secret.trim()
       }
       if (payload.regenerate_secret) {
         body.regenerate_secret = true
@@ -135,13 +148,8 @@ export function WooCommercePanel() {
         toast.error(json.error ?? "Erro ao salvar")
         return
       }
-      setConfig({
-        id: json.config.id,
-        store_url: json.config.store_url ?? "",
-        status: json.config.status ?? "inactive",
-        webhook_secret: json.config.webhook_secret ?? null,
-        credentials: json.config.credentials ?? {},
-      })
+      setConfig(fromApi(json.config))
+      if (payload.regenerate_secret) await revealSecret()
       toast.success("Configuração salva")
     } finally {
       setSaving(false)
@@ -173,6 +181,18 @@ export function WooCommercePanel() {
       toast.success(`${label} copiado`)
     } catch {
       toast.error("Falha ao copiar")
+    }
+  }
+
+  async function revealSecret() {
+    const res = await fetch("/api/integrations/woocommerce/config/reveal", {
+      method: "POST",
+    })
+    const json = await res.json().catch(() => ({}))
+    if (res.ok && json.webhook_secret) {
+      setConfig((c) => ({ ...c, webhook_secret: json.webhook_secret }))
+    } else {
+      toast.error(json.error ?? "Não foi possível revelar o secret")
     }
   }
 
@@ -239,7 +259,7 @@ export function WooCommercePanel() {
                   credentials: { ...c.credentials, consumer_key: e.target.value },
                 }))
               }
-              placeholder="ck_xxxxxxxxxxxxxxxxxxxxxxxx"
+              placeholder={config.has_consumer_key ? "•••••••• (salvo — preencha só para trocar)" : "ck_xxxxxxxxxxxxxxxxxxxxxxxx"}
               className="bg-slate-800 font-mono text-white"
             />
           </div>
@@ -262,7 +282,7 @@ export function WooCommercePanel() {
                     },
                   }))
                 }
-                placeholder="cs_xxxxxxxxxxxxxxxxxxxxxxxx"
+                placeholder={config.has_consumer_secret ? "•••••••• (salvo — preencha só para trocar)" : "cs_xxxxxxxxxxxxxxxxxxxxxxxx"}
                 className="bg-slate-800 font-mono text-white"
               />
               <Button
@@ -357,8 +377,8 @@ export function WooCommercePanel() {
       <SyncCard
         canSync={
           config.status === "active" &&
-          !!config.credentials.consumer_key &&
-          !!config.credentials.consumer_secret
+          (config.has_consumer_key || !!config.credentials.consumer_key) &&
+          (config.has_consumer_secret || !!config.credentials.consumer_secret)
         }
       />
 
@@ -403,9 +423,21 @@ export function WooCommercePanel() {
               <Input
                 value={config.webhook_secret ?? ""}
                 readOnly
-                placeholder="Clique em Gerar para criar"
+                placeholder={config.has_webhook_secret ? "•••••••• (clique no olho para revelar)" : "Clique em Gerar para criar"}
                 className="bg-slate-800 font-mono text-sm text-white"
               />
+              {config.has_webhook_secret && !config.webhook_secret && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  onClick={revealSecret}
+                  className="border-slate-700 bg-slate-800"
+                  aria-label="Revelar secret"
+                >
+                  <Eye className="h-4 w-4" />
+                </Button>
+              )}
               {config.webhook_secret && (
                 <Button
                   type="button"

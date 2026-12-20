@@ -2,9 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { CheckCircle, AlertCircle, RefreshCw, Wifi, WifiOff, Eye, EyeOff } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
 import { useTranslation } from '@/hooks/use-translation'
-import { loadMetaAdsConfig, saveMetaAdsConfig } from '@/lib/mensurar/queries'
 
 interface AccountInfo {
   name: string
@@ -15,6 +13,7 @@ interface AccountInfo {
 export function MetaAdsPanel() {
   const { t } = useTranslation()
   const [token, setToken] = useState('')
+  const [configured, setConfigured] = useState(false)
   const [accountId, setAccountId] = useState('')
   const [showToken, setShowToken] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -33,25 +32,35 @@ export function MetaAdsPanel() {
   const [saveMsg, setSaveMsg] = useState<string | null>(null)
 
   useEffect(() => {
-    const db = createClient()
-    loadMetaAdsConfig(db).then((cfg) => {
-      if (!cfg) return
-      setToken(cfg.access_token)
-      setAccountId(cfg.ad_account_id)
-      setLastSynced(cfg.last_synced_at)
-    })
+    // Token never reaches the browser (T1b): only presence + account.
+    fetch('/api/meta/config')
+      .then((r) => r.json())
+      .then(({ config }) => {
+        if (!config) return
+        setConfigured(!!config.configured)
+        setAccountId(config.ad_account_id ?? '')
+        setLastSynced(config.last_synced_at ?? null)
+      })
+      .catch(() => {})
   }, [])
 
   const handleSave = async () => {
-    if (!token.trim() || !accountId.trim()) return
+    if ((!token.trim() && !configured) || !accountId.trim()) return
     setSaving(true)
     setSaveMsg(null)
     try {
-      const db = createClient()
-      await saveMetaAdsConfig(db, {
-        access_token: token.trim(),
-        ad_account_id: accountId.trim(),
+      const res = await fetch('/api/meta/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          access_token: token.trim() || undefined,
+          ad_account_id: accountId.trim(),
+        }),
       })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error ?? t('common.error'))
+      setConfigured(true)
+      setToken('')
       setSaveMsg(t('mensurar.configSaved'))
     } catch (e) {
       setSaveMsg(e instanceof Error ? e.message : t('common.error'))
@@ -136,7 +145,7 @@ export function MetaAdsPanel() {
                 type={showToken ? 'text' : 'password'}
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
-                placeholder="EAAG..."
+                placeholder={configured ? '•••••••• (salvo — preencha só para trocar)' : 'EAAG...'}
                 className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5 pr-10 text-sm text-white placeholder-slate-500 focus:border-primary focus:outline-none"
               />
               <button
@@ -176,7 +185,7 @@ export function MetaAdsPanel() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={handleSave}
-              disabled={saving || !token.trim() || !accountId.trim()}
+              disabled={saving || (!token.trim() && !configured) || !accountId.trim()}
               className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {saving ? t('common.saving') : t('common.save')}
@@ -184,7 +193,8 @@ export function MetaAdsPanel() {
 
             <button
               onClick={handleTest}
-              disabled={testing || !token.trim() || !accountId.trim()}
+              // Test/sync use the SAVED token, so require a saved config.
+              disabled={testing || !configured || !accountId.trim()}
               className="flex items-center gap-2 rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-50"
             >
               {testing ? (
@@ -233,7 +243,7 @@ export function MetaAdsPanel() {
         <div className="flex flex-wrap items-center gap-3">
           <button
             onClick={handleSync}
-            disabled={syncing || !token.trim() || !accountId.trim()}
+            disabled={syncing || !configured || !accountId.trim()}
             className="flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
