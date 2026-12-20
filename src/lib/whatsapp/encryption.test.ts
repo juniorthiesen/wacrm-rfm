@@ -123,3 +123,75 @@ describe("encryption", () => {
     });
   });
 });
+
+describe("key rotation (ENCRYPTION_KEYS)", () => {
+  const KEY2 = "11".repeat(32);
+  const KEY3 = "22".repeat(32);
+
+  function withKeys(keys: string | undefined, fn: () => void) {
+    const previous = process.env.ENCRYPTION_KEYS;
+    if (keys === undefined) delete process.env.ENCRYPTION_KEYS;
+    else process.env.ENCRYPTION_KEYS = keys;
+    try {
+      fn();
+    } finally {
+      if (previous === undefined) delete process.env.ENCRYPTION_KEYS;
+      else process.env.ENCRYPTION_KEYS = previous;
+    }
+  }
+
+  it("reads key-1 values after key 2 is added, writes v2", () => {
+    const legacyGcm = encrypt("token-v1");
+    const legacyCbc = cbcEncryptLegacy("token-cbc");
+    expect(legacyGcm.startsWith("v")).toBe(false);
+    withKeys(`2:${KEY2}`, () => {
+      expect(decrypt(legacyGcm)).toBe("token-v1");
+      expect(decrypt(legacyCbc)).toBe("token-cbc");
+      const rotated = encrypt(decrypt(legacyGcm));
+      expect(rotated.startsWith("v2:")).toBe(true);
+      expect(decrypt(rotated)).toBe("token-v1");
+      expect(isLegacyFormat(legacyGcm)).toBe(true);
+      expect(isLegacyFormat(rotated)).toBe(false);
+    });
+  });
+
+  it("highest id wins; older listed keys still decrypt", () => {
+    let v2 = "";
+    withKeys(`2:${KEY2}`, () => {
+      v2 = encrypt("under-2");
+    });
+    withKeys(`3:${KEY3},2:${KEY2}`, () => {
+      expect(decrypt(v2)).toBe("under-2");
+      expect(encrypt("x").startsWith("v3:")).toBe(true);
+      expect(isLegacyFormat(v2)).toBe(true);
+    });
+  });
+
+  it("wrong or missing key fails without producing plaintext", () => {
+    let v2 = "";
+    withKeys(`2:${KEY2}`, () => {
+      v2 = encrypt("secret");
+    });
+    // Key 2 absent entirely.
+    withKeys(undefined, () => {
+      expect(() => decrypt(v2)).toThrow(/needs key 2/);
+    });
+    // Key 2 present but wrong value: GCM auth must reject.
+    withKeys(`2:${KEY3}`, () => {
+      expect(() => decrypt(v2)).toThrow(/failed authentication/);
+    });
+  });
+
+  it("rejects malformed keyrings", () => {
+    withKeys("2:not-hex", () => {
+      expect(() => encrypt("x")).toThrow(/64 hex/);
+    });
+    withKeys(`2:${KEY2},2:${KEY3}`, () => {
+      expect(() => encrypt("x")).toThrow(/more than once/);
+    });
+    // ENCRYPTION_KEY is all-zero in tests; a different key 1 conflicts.
+    withKeys(`1:${KEY2}`, () => {
+      expect(() => encrypt("x")).toThrow(/differs from key 1/);
+    });
+  });
+});
