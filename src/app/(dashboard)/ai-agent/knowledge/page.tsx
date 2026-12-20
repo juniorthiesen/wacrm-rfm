@@ -250,10 +250,10 @@ export default function KnowledgePage() {
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-white">
-            {t('aiAgent.kb.title')}
+            {t('aiAgent.title')}
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            {t('aiAgent.kb.subtitle')}
+            {t('aiAgent.kb.title')} — {t('aiAgent.kb.subtitle')}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">

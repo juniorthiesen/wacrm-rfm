@@ -186,10 +186,10 @@ export default function LearningPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-white">
-          {t('aiAgent.learning.title')}
+          {t('aiAgent.title')}
         </h1>
         <p className="mt-1 text-sm text-slate-400">
-          {t('aiAgent.learning.subtitle')}
+          {t('aiAgent.learning.title')} — {t('aiAgent.learning.subtitle')}
         </p>
       </div>
 
