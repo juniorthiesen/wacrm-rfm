@@ -5,6 +5,11 @@ import { toast } from 'sonner';
 import { FlaskConical, BarChart3, Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import {
+  formatCurrencyBRL,
+  formatNumber,
+  formatPercent,
+} from '@/lib/format';
 
 /**
  * Ensaio + relatório da régua de reativação (gatilho "Dias sem comprar").
@@ -61,9 +66,8 @@ interface Report {
   coupons_issued: number;
 }
 
-const brl = (n: number) =>
-  n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-const pct = (n: number) => `${(n * 100).toFixed(2).replace('.', ',')}%`;
+const brl = (n: number) => formatCurrencyBRL(n);
+const pct = (n: number) => formatPercent(n * 100, { fractionDigits: 2 });
 
 export function RecencyPanel({ automationId }: { automationId: string }) {
   const [loading, setLoading] = useState<'dry' | 'report' | null>(null);
@@ -103,8 +107,8 @@ export function RecencyPanel({ automationId }: { automationId: string }) {
   const cohortRow = (label: string, c: CohortStat) => (
     <tr className="border-t border-slate-700">
       <td className="py-1.5 pr-3 text-slate-300">{label}</td>
-      <td className="py-1.5 pr-3 text-right text-white">{c.enrolled}</td>
-      <td className="py-1.5 pr-3 text-right text-white">{c.converted}</td>
+      <td className="py-1.5 pr-3 text-right text-white">{formatNumber(c.enrolled)}</td>
+      <td className="py-1.5 pr-3 text-right text-white">{formatNumber(c.converted)}</td>
       <td className="py-1.5 pr-3 text-right text-white">
         {pct(c.conversion_rate)}
       </td>
@@ -191,25 +195,28 @@ export function RecencyPanel({ automationId }: { automationId: string }) {
           <div className="grid gap-2 text-slate-300 sm:grid-cols-2">
             <p>
               Elegíveis agora:{' '}
-              <strong className="text-white">{dry.eligible_total}</strong>
+              <strong className="text-white">{formatNumber(dry.eligible_total)}</strong>
             </p>
             <p>
               Teto diário:{' '}
-              <strong className="text-white">{dry.effective_cap}</strong>
+              <strong className="text-white">{formatNumber(dry.effective_cap)}</strong>
               {dry.effective_cap !== dry.config.daily_cap && (
-                <> (configurado: {dry.config.daily_cap})</>
+                <> (configurado: {formatNumber(dry.config.daily_cap)})</>
               )}{' '}
-              · já entraram hoje: {dry.enrolled_today}
+              · já entraram hoje: {formatNumber(dry.enrolled_today)}
             </p>
             <p>
               Entrariam hoje:{' '}
-              <strong className="text-white">{dry.would_enroll.total}</strong> (
-              {dry.would_enroll.treatment} recebem, {dry.would_enroll.control}{' '}
+              <strong className="text-white">{formatNumber(dry.would_enroll.total)}</strong> (
+              {formatNumber(dry.would_enroll.treatment)} recebem,{' '}
+              {formatNumber(dry.would_enroll.control)}{' '}
               controle)
             </p>
             <p>
               Para esvaziar a fila:{' '}
-              <strong className="text-white">{dry.days_to_drain ?? '—'}</strong>{' '}
+              <strong className="text-white">
+                {dry.days_to_drain != null ? formatNumber(dry.days_to_drain) : '—'}
+              </strong>{' '}
               dias
             </p>
           </div>
@@ -233,7 +240,7 @@ export function RecencyPanel({ automationId }: { automationId: string }) {
                   >
                     <td className="py-1">{s.email}</td>
                     <td className="py-1">{s.first_name ?? '—'}</td>
-                    <td className="py-1 text-right">{s.recency_days}</td>
+                    <td className="py-1 text-right">{formatNumber(s.recency_days)}</td>
                     <td className="py-1 text-right">
                       {s.cohort === 'control' ? 'controle' : 'recebe'}
                     </td>
@@ -270,11 +277,11 @@ export function RecencyPanel({ automationId }: { automationId: string }) {
             <p className="text-slate-300">
               Efeito estimado da régua:{' '}
               <strong className="text-white">
-                {report.report.uplift_points.toFixed(2).replace('.', ',')} p.p.
+                {formatNumber(report.report.uplift_points, { fractionDigits: 2 })} p.p.
               </strong>{' '}
               de conversão ·{' '}
               <strong className="text-white">
-                {Math.round(report.report.incremental_conversions ?? 0)}
+                {formatNumber(Math.round(report.report.incremental_conversions ?? 0))}
               </strong>{' '}
               compras a mais ·{' '}
               <strong className="text-white">
@@ -295,9 +302,9 @@ export function RecencyPanel({ automationId }: { automationId: string }) {
             {Object.keys(report.emails).length === 0
               ? 'nenhum enviado ainda'
               : Object.entries(report.emails)
-                  .map(([k, v]) => `${k} ${v}`)
+                  .map(([k, v]) => `${k} ${formatNumber(v)}`)
                   .join(' · ')}{' '}
-            · cupons emitidos: {report.coupons_issued}
+            · cupons emitidos: {formatNumber(report.coupons_issued)}
           </p>
           <p
             className={
@@ -310,7 +317,7 @@ export function RecencyPanel({ automationId }: { automationId: string }) {
             {Object.keys(report.runs).length === 0
               ? 'nenhuma ainda'
               : Object.entries(report.runs)
-                  .map(([k, v]) => `${k} ${v}`)
+                  .map(([k, v]) => `${k} ${formatNumber(v)}`)
                   .join(' · ')}
             {(report.runs.failed ?? 0) > 0 &&
               ' — há execuções com falha: veja o registro da automação (e-mail desligado? cupom sem permissão no Woo?)'}
