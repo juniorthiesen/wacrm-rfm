@@ -1,4 +1,5 @@
 import { formatPhone } from '@/lib/contacts/phone';
+import { friendlyMessagePreview } from '@/lib/inbox/preview';
 
 /**
  * Lógica pura da busca de registros do Cmd+K (conversas + contatos).
@@ -144,7 +145,8 @@ function contactLabel(contact: RecordSearchContact): string {
 export function buildRecordResults(
   contacts: RecordSearchContact[],
   conversations: RecordSearchConversation[],
-  groupLimit: number = RECORD_SEARCH_GROUP_LIMIT
+  groupLimit: number = RECORD_SEARCH_GROUP_LIMIT,
+  locale: string = 'pt-BR'
 ): RecordSearchResult[] {
   const contactsById = new Map(contacts.map((c) => [c.id, c]));
 
@@ -166,7 +168,12 @@ export function buildRecordResults(
     const contact = contactsById.get(conversation.contact_id);
     if (!contact) continue;
     seenContactIds.add(conversation.contact_id);
-    const preview = conversation.last_message_text?.trim();
+    // Mesmo rótulo amigável da lista da inbox: marcador de bastidor
+    // ("[template:nome]", "[sticker]") não vaza cru no Ctrl+K.
+    const preview = friendlyMessagePreview(
+      conversation.last_message_text,
+      locale
+    ).trim();
     conversationResults.push({
       group: 'conversations',
       id: `conversation-${conversation.id}`,

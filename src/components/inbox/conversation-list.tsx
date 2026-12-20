@@ -10,6 +10,7 @@ import { ptBR, enUS } from "date-fns/locale";
 import { useTranslation } from "@/hooks/use-translation";
 import { useTotalUnread } from "@/hooks/use-total-unread";
 import { friendlyMessagePreview } from "@/lib/inbox/preview";
+import { formatNumber } from "@/lib/format";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
@@ -342,7 +343,7 @@ export function ConversationList({
                     : "bg-slate-700 text-slate-300"
                 )}
               >
-                {unreadCount}
+                {formatNumber(unreadCount)}
               </span>
             )}
           </button>
@@ -365,7 +366,7 @@ export function ConversationList({
               : t("inbox.campaignsHidden")}
             {!showCampaigns && hiddenCampaignCount > 0 && (
               <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-slate-700 px-1 text-xs font-bold leading-none text-slate-300">
-                {hiddenCampaignCount}
+                {formatNumber(hiddenCampaignCount)}
               </span>
             )}
           </button>
@@ -548,8 +549,8 @@ function ConversationItem({
           </p>
           <div className="flex shrink-0 items-center gap-1.5">
             {isUnread && (
-              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-bold leading-none text-primary-foreground" aria-label={`${conversation.unread_count} mensagens não lidas`}>
-                {conversation.unread_count}
+              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-bold leading-none text-primary-foreground" aria-label={`${formatNumber(conversation.unread_count)} mensagens não lidas`}>
+                {formatNumber(conversation.unread_count)}
               </span>
             )}
             <button
