@@ -84,8 +84,13 @@ where id <> canonical_id;
 
 -- 1. Re-point contact links to the canonical tag, skipping contacts
 --    already linked to it, then drop the copy links.
+--    DISTINCT is load-bearing: a contact linked to two copies of the
+--    same tag yields two identical (contact_id, canonical_id) rows
+--    in this SELECT, and ON CONFLICT DO NOTHING does not dedupe
+--    within the statement itself (23505 on first production attempt,
+--    2026-12-20; transaction rolled back, nothing changed).
 insert into public.contact_tags (contact_id, tag_id)
-select ct.contact_id, m.canonical_id
+select distinct ct.contact_id, m.canonical_id
 from public.contact_tags ct
 join tag_dedup_map m on m.dup_id = ct.tag_id
 on conflict (contact_id, tag_id) do nothing;
