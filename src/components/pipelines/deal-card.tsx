@@ -4,6 +4,7 @@ import type { Deal, PipelineStage } from "@/types";
 import { Calendar, Check, X } from "lucide-react";
 import { useTranslation } from "@/hooks/use-translation";
 import { formatPhone } from "@/lib/contacts/phone";
+import { formatCurrencyBRL } from "@/lib/format";
 
 interface DealCardProps {
   deal: Deal;
@@ -16,9 +17,11 @@ interface DealCardProps {
 
 function formatCurrency(value: number, locale: string, currency?: string) {
   const isPt = locale.startsWith("pt");
-  const targetLocale = isPt ? "pt-BR" : locale;
   const targetCurrency = currency || (isPt ? "BRL" : "USD");
-  return new Intl.NumberFormat(targetLocale, {
+  if (targetCurrency === "BRL") {
+    return formatCurrencyBRL(Number(value || 0), { locale, cents: false });
+  }
+  return new Intl.NumberFormat(isPt ? "pt-BR" : locale, {
     style: "currency",
     currency: targetCurrency,
     minimumFractionDigits: 0,

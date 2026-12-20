@@ -22,6 +22,7 @@ import { Plus, GripVertical } from "lucide-react";
 
 import { useTranslation } from "@/hooks/use-translation";
 import { translateStageName } from "@/lib/i18n/translations";
+import { formatCurrencyBRL, formatNumber } from "@/lib/format";
 
 interface PipelineBoardProps {
   stages: PipelineStage[];
@@ -32,10 +33,12 @@ interface PipelineBoardProps {
 }
 
 function formatCurrency(value: number, locale: string) {
-  const isPt = locale.startsWith("pt");
-  return new Intl.NumberFormat(isPt ? "pt-BR" : locale, {
+  if (locale.startsWith("pt")) {
+    return formatCurrencyBRL(value, { locale, cents: false });
+  }
+  return new Intl.NumberFormat(locale, {
     style: "currency",
-    currency: isPt ? "BRL" : "USD",
+    currency: "USD",
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(value);
@@ -208,7 +211,7 @@ function StageColumn({
           {translateStageName(stage.name, t)}
         </h3>
         <span className="shrink-0 rounded-full bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-300">
-          {deals.length}
+          {formatNumber(deals.length, { locale })}
         </span>
       </div>
       <p className="text-xs text-slate-400">{formatCurrency(totalValue, locale)}</p>

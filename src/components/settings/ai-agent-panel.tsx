@@ -13,6 +13,7 @@ import {
   WifiOff,
 } from 'lucide-react'
 import { useTranslation } from '@/hooks/use-translation'
+import { formatNumber, formatPercent } from '@/lib/format'
 import type {
   AiAgent,
   AiProvider,
@@ -58,7 +59,7 @@ const EMPTY_FORM: AgentFormState = {
 }
 
 export function AiAgentPanel() {
-  const { t } = useTranslation()
+  const { t, locale } = useTranslation()
 
   const [form, setForm] = useState<AgentFormState>(EMPTY_FORM)
   const [keyStatus, setKeyStatus] = useState<AiProviderKeyStatus | null>(null)
@@ -316,7 +317,8 @@ export function AiAgentPanel() {
           {/* Temperature */}
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-300">
-              {t('aiAgent.temperature')} — {form.temperature.toFixed(2)}
+              {t('aiAgent.temperature')} —{' '}
+              {formatNumber(form.temperature, { locale, fractionDigits: 2 })}
             </label>
             <input
               type="range"
@@ -404,7 +406,10 @@ export function AiAgentPanel() {
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-300">
               {t('aiAgent.autoReply.threshold')} —{' '}
-              {(form.autoReplyThreshold * 100).toFixed(0)}%
+              {formatPercent(form.autoReplyThreshold * 100, {
+                locale,
+                fractionDigits: 0,
+              })}
             </label>
             <input
               type="range"
@@ -469,7 +474,7 @@ export function AiAgentPanel() {
                 {t('aiAgent.apiKeyStored')}
                 {keyStatus.updated_at && (
                   <span className="text-emerald-400/70">
-                    · {new Date(keyStatus.updated_at).toLocaleString()}
+                    · {new Date(keyStatus.updated_at).toLocaleString(locale)}
                   </span>
                 )}
               </span>

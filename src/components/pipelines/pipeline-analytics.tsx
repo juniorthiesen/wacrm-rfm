@@ -18,6 +18,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useTranslation } from "@/hooks/use-translation";
+import { formatCurrencyBRL, formatNumber } from "@/lib/format";
 
 interface PipelineAnalyticsProps {
   stages: PipelineStage[];
@@ -25,10 +26,14 @@ interface PipelineAnalyticsProps {
 }
 
 function formatCurrency(value: number, locale: string) {
-  const isPt = locale.startsWith("pt");
-  return new Intl.NumberFormat(isPt ? "pt-BR" : locale, {
+  // pt: BRL sem centavos pelo helper central ("R$ 0", nunca "R$0");
+  // en mantém USD como antes.
+  if (locale.startsWith("pt")) {
+    return formatCurrencyBRL(value, { locale, cents: false });
+  }
+  return new Intl.NumberFormat(locale, {
     style: "currency",
-    currency: isPt ? "BRL" : "USD",
+    currency: "USD",
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(value);
@@ -106,7 +111,7 @@ export function PipelineAnalytics({ stages, deals }: PipelineAnalyticsProps) {
         <Metric
           icon={<BarChart3 className="h-4 w-4 text-slate-400" />}
           label={t("pipelines.analytics.totalDeals")}
-          value={String(stats.totalCount)}
+          value={formatNumber(stats.totalCount, { locale })}
           tooltip={t("pipelines.analytics.totalDealsTooltip")}
         />
         <Metric
@@ -130,13 +135,13 @@ export function PipelineAnalytics({ stages, deals }: PipelineAnalyticsProps) {
         <Metric
           icon={<Trophy className="h-4 w-4 text-primary" />}
           label={t("pipelines.analytics.wonThisMonth")}
-          value={String(stats.wonThisMonth)}
+          value={formatNumber(stats.wonThisMonth, { locale })}
           tooltip={t("pipelines.analytics.wonThisMonthTooltip")}
         />
         <Metric
           icon={<XCircle className="h-4 w-4 text-red-400" />}
           label={t("pipelines.analytics.lostThisMonth")}
-          value={String(stats.lostThisMonth)}
+          value={formatNumber(stats.lostThisMonth, { locale })}
           tooltip={t("pipelines.analytics.lostThisMonthTooltip")}
         />
       </div>

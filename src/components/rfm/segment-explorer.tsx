@@ -3,6 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Search, Download, Loader2, ChevronLeft, ChevronRight, Users } from "lucide-react";
 import { useTranslation } from "@/hooks/use-translation";
+import {
+  formatCurrencyBRL,
+  formatDaysAgo,
+  formatNumber,
+  formatPercent,
+  formatPhoneBR,
+} from "@/lib/format";
 
 // Segment drill-down: a row of clickable segment blocks (sized by share)
 // that loads the segment's customers into a searchable, paginated table
@@ -38,18 +45,6 @@ interface SegmentExplorerProps {
   segments: SegmentRow[];
   colors: Record<SegmentKey, string>;
   locale: string;
-}
-
-function formatCurrency(v: number, locale: string): string {
-  try {
-    return new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency: "BRL",
-      maximumFractionDigits: 0,
-    }).format(v);
-  } catch {
-    return `R$ ${v.toFixed(0)}`;
-  }
 }
 
 export function SegmentExplorer({ segments, colors, locale }: SegmentExplorerProps) {
@@ -173,7 +168,8 @@ export function SegmentExplorer({ segments, colors, locale }: SegmentExplorerPro
               <span
                 className={`text-xs tabular-nums ${isActive ? "text-slate-900/80" : "text-slate-400"}`}
               >
-                {s.count.toLocaleString(locale)} · {s.customers_pct.toFixed(1)}%
+                {formatNumber(s.count, { locale })} ·{" "}
+                {formatPercent(s.customers_pct, { locale })}
               </span>
             </button>
           );
@@ -192,7 +188,7 @@ export function SegmentExplorer({ segments, colors, locale }: SegmentExplorerPro
           />
         </div>
         <span className="text-xs text-slate-500">
-          {total.toLocaleString(locale)} {t("rfm.contactsLabel")}
+          {formatNumber(total, { locale })} {t("rfm.contactsLabel")}
         </span>
       </div>
 
@@ -231,14 +227,14 @@ export function SegmentExplorer({ segments, colors, locale }: SegmentExplorerPro
                     )}
                   </td>
                   <td className="hidden px-3 py-2 font-mono text-xs text-slate-400 sm:table-cell">
-                    {c.phone || "—"}
+                    {formatPhoneBR(c.phone) || "—"}
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums text-slate-300">
-                    {formatCurrency(c.monetary_value, locale)}
+                    {formatCurrencyBRL(c.monetary_value, { locale, cents: false })}
                   </td>
                   <td className="hidden px-3 py-2 text-right tabular-nums text-slate-400 md:table-cell">
                     {c.recency_days != null
-                      ? t("rfm.daysAgo").replace("{d}", String(c.recency_days))
+                      ? formatDaysAgo(c.recency_days, { locale })
                       : "—"}
                   </td>
                 </tr>
@@ -252,7 +248,7 @@ export function SegmentExplorer({ segments, colors, locale }: SegmentExplorerPro
       {total > pageSize && (
         <div className="mt-3 flex items-center justify-end gap-2 text-xs text-slate-400">
           <span>
-            {page + 1} / {lastPage + 1}
+            {formatNumber(page + 1, { locale })} / {formatNumber(lastPage + 1, { locale })}
           </span>
           <button
             onClick={() => setPage((p) => Math.max(0, p - 1))}
