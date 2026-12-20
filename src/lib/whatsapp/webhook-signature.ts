@@ -45,3 +45,15 @@ export function verifyMetaWebhookSignature(
   if (a.length !== b.length) return false
   return crypto.timingSafeEqual(a, b)
 }
+
+/**
+ * Constant-time comparison for the GET subscribe handshake's verify
+ * token. Comparing SHA-256 digests keeps timingSafeEqual applicable
+ * to different-length tokens and makes the comparison time
+ * independent of how much of the token matched.
+ */
+export function verifyTokenMatches(stored: string, presented: string): boolean {
+  const a = crypto.createHash('sha256').update(stored).digest()
+  const b = crypto.createHash('sha256').update(presented).digest()
+  return crypto.timingSafeEqual(a, b)
+}

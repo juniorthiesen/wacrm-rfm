@@ -24,6 +24,7 @@ import { buildStepEmail } from '@/lib/email/step'
 import { supabaseEmailStore } from '@/lib/email/store'
 import { RetryStep, planRetry } from './retry'
 import { isAwaitingPaymentStatus } from './order-status'
+import { safeFetch } from '@/lib/webhooks/safe-fetch'
 import { inAbBucket } from './ab-bucket'
 
 // ------------------------------------------------------------
@@ -566,11 +567,15 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       const cfg = step.step_config as SendWebhookStepConfig
       if (!cfg.url) throw new Error('send_webhook needs url')
       const body = cfg.body_template ? interpolate(cfg.body_template, args) : JSON.stringify(args.context)
-      const res = await fetch(cfg.url, {
+      // User-supplied URL: SSRF-guarded (private/reserved hosts and
+      // DNS rebinding blocked, redirects not followed) and
+      // time-boxed so a hung host can't tie up the runner.
+      const res = await safeFetch(cfg.url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(cfg.headers ?? {}) },
         body,
-      })
+        signal: AbortSignal.timeout(10_000),
+      }, { maxRedirects: 0 })
       if (!res.ok) throw new Error(`webhook returned ${res.status}`)
       return `webhook ${res.status}`
     }

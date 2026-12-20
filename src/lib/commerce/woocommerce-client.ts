@@ -10,6 +10,8 @@
 // npm package: it pulls a heavy axios chain, has type gaps, and we only
 // need GET with pagination.
 
+import { safeFetch } from "@/lib/webhooks/safe-fetch";
+
 export interface WooClientConfig {
   storeUrl: string;
   consumerKey: string;
@@ -63,15 +65,17 @@ async function fetchPage<T>(
     }
   }
 
-  const res = await fetch(url.toString(), {
+  // storeUrl is operator-supplied and the request carries store
+  // credentials: SSRF-guarded, redirects not followed (configure
+  // the final https store URL), credentials never leave the origin.
+  const res = await safeFetch(url.toString(), {
     method: "GET",
     headers: {
       Authorization: buildAuthHeader(cfg),
       Accept: "application/json",
     },
-    // Vercel runtime: skip the Next.js fetch cache for live data.
-    cache: "no-store",
-  });
+    signal: AbortSignal.timeout(30_000),
+  }, { maxRedirects: 0 });
 
   if (!res.ok) {
     const body = await res.text();

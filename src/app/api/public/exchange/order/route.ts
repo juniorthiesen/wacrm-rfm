@@ -1,7 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseAdmin } from "@/lib/automations/admin-client";
+import { safeFetch } from "@/lib/webhooks/safe-fetch";
+import { checkRateLimit, getClientIp, rateLimitResponse, RATE_LIMITS } from "@/lib/rate-limit";
 
 export async function GET(request: NextRequest) {
+  // Unauthenticated lookup that fans out to WooCommerce with store
+  // credentials — budget it per client IP.
+  const limit = checkRateLimit(`public-exchange:${getClientIp(request)}`, RATE_LIMITS.publicLookup);
+  if (!limit.success) return rateLimitResponse(limit);
   try {
     const orderNumberParam = request.nextUrl.searchParams.get("order_number");
     const cpfParam = request.nextUrl.searchParams.get("cpf");
@@ -39,9 +45,12 @@ export async function GET(request: NextRequest) {
           const authHeader = `Basic ${Buffer.from(`${consumer_key}:${consumer_secret}`).toString("base64")}`;
 
           // Tentar buscar por ID direto
-          const res = await fetch(`${baseUrl}/wp-json/wc/v3/orders/${cleanOrderNumber}`, {
+          // store_url is operator-supplied and credentials ride
+          // along: SSRF-guarded, no redirect following.
+          const res = await safeFetch(`${baseUrl}/wp-json/wc/v3/orders/${cleanOrderNumber}`, {
             headers: { Authorization: authHeader },
-          });
+            signal: AbortSignal.timeout(15_000),
+          }, { maxRedirects: 0 });
 
           if (res.ok) {
             wooOrder = await res.json();

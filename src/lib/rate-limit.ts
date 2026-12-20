@@ -112,6 +112,49 @@ export function rateLimitResponse(result: RateLimitResult): NextResponse {
   );
 }
 
+const UNKNOWN_CLIENT_IP = 'unknown';
+const HEADER_NAME_PATTERN = /^[a-z0-9-]+$/;
+
+function rightmostHop(forwardedFor: string): string | null {
+  const hops = forwardedFor
+    .split(',')
+    .map((hop) => hop.trim())
+    .filter(Boolean);
+  // The rightmost hop is the one appended by the nearest proxy;
+  // everything left of it is client-supplied and spoofable.
+  return hops[hops.length - 1] ?? null;
+}
+
+function readClientIpHeader(request: Request, header: string): string | null {
+  const value = request.headers.get(header);
+  if (!value) return null;
+  if (header === 'x-forwarded-for') return rightmostHop(value);
+  return value.trim() || null;
+}
+
+/**
+ * Client IP for per-IP rate-limit keys on unauthenticated routes.
+ *
+ * When TRUSTED_CLIENT_IP_HEADER is set, ONLY that header is read —
+ * set it to the header your platform/proxy guarantees (e.g.
+ * `x-vercel-forwarded-for`, `cf-connecting-ip`) so clients can't
+ * spoof their bucket by sending their own x-forwarded-for. When it
+ * is unset, falls back to x-real-ip, then the rightmost
+ * x-forwarded-for hop.
+ */
+export function getClientIp(request: Request): string {
+  const trustedHeader = process.env.TRUSTED_CLIENT_IP_HEADER?.trim().toLowerCase();
+  if (trustedHeader) {
+    if (!HEADER_NAME_PATTERN.test(trustedHeader)) return UNKNOWN_CLIENT_IP;
+    return readClientIpHeader(request, trustedHeader) ?? UNKNOWN_CLIENT_IP;
+  }
+  return (
+    readClientIpHeader(request, 'x-real-ip') ??
+    readClientIpHeader(request, 'x-forwarded-for') ??
+    UNKNOWN_CLIENT_IP
+  );
+}
+
 /** Preconfigured budgets, tweak here not at call sites. */
 export const RATE_LIMITS = {
   /** Individual message send. 60/min per user = one per second
@@ -131,6 +174,19 @@ export const RATE_LIMITS = {
    *  flood our Meta send budget. WC retries with backoff on 429, so a
    *  brief throttle never loses events. */
   webhook: { limit: 120, windowMs: 60_000 },
+  /** WhatsApp admin actions that call Meta (config save/verify,
+   *  template submit/sync, Meta Ads sync). 30/min per user is far
+   *  above human clicking and caps scripted fan-out to Meta. */
+  whatsappAdmin: { limit: 30, windowMs: 60_000 },
+  /** Inbound media proxy. One inbox screen can legitimately load
+   *  dozens of thumbnails/voice notes; 240/min per user keeps that
+   *  fluid while bounding Meta download fan-out. */
+  whatsappMedia: { limit: 240, windowMs: 60_000 },
+  /** Manual automation trigger — can send outbound WhatsApp, so it
+   *  gets the same ceiling as other Meta-calling admin routes. */
+  automationTrigger: { limit: 30, windowMs: 60_000 },
+  /** Unauthenticated public lookups, keyed by client IP. */
+  publicLookup: { limit: 30, windowMs: 60_000 },
 } as const;
 
 /** Test-only helper. Clears the in-memory state so unit tests don't

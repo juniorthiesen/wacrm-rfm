@@ -107,3 +107,42 @@ describe("RATE_LIMITS presets", () => {
 afterEach(() => {
   __resetRateLimitForTests();
 });
+
+import { getClientIp } from "./rate-limit";
+
+describe("getClientIp", () => {
+  const ORIGINAL = process.env.TRUSTED_CLIENT_IP_HEADER;
+  afterEach(() => {
+    if (ORIGINAL === undefined) delete process.env.TRUSTED_CLIENT_IP_HEADER;
+    else process.env.TRUSTED_CLIENT_IP_HEADER = ORIGINAL;
+  });
+
+  function req(headers: Record<string, string>): Request {
+    return new Request("https://example.com/", { headers });
+  }
+
+  it("falls back to x-real-ip, then rightmost x-forwarded-for hop", () => {
+    delete process.env.TRUSTED_CLIENT_IP_HEADER;
+    expect(getClientIp(req({ "x-real-ip": "203.0.113.7" }))).toBe("203.0.113.7");
+    expect(
+      getClientIp(req({ "x-forwarded-for": "198.51.100.1, 203.0.113.9" })),
+    ).toBe("203.0.113.9");
+    expect(getClientIp(req({}))).toBe("unknown");
+  });
+
+  it("reads only the trusted header when configured", () => {
+    process.env.TRUSTED_CLIENT_IP_HEADER = "cf-connecting-ip";
+    expect(
+      getClientIp(
+        req({ "cf-connecting-ip": "203.0.113.10", "x-forwarded-for": "198.51.100.1" }),
+      ),
+    ).toBe("203.0.113.10");
+    // Spoofed x-forwarded-for alone no longer picks the bucket.
+    expect(getClientIp(req({ "x-forwarded-for": "198.51.100.1" }))).toBe("unknown");
+  });
+
+  it("rejects a malformed trusted header name", () => {
+    process.env.TRUSTED_CLIENT_IP_HEADER = "x bad header";
+    expect(getClientIp(req({ "x-real-ip": "203.0.113.7" }))).toBe("unknown");
+  });
+});
