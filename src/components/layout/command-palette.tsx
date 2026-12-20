@@ -8,6 +8,7 @@ import {
   GitBranch,
   LayoutDashboard,
   LifeBuoy,
+  Loader2,
   MessageSquare,
   Plus,
   Radio,
@@ -21,6 +22,20 @@ import {
 } from "lucide-react";
 import { useTranslation } from "@/hooks/use-translation";
 import { openHelp } from "@/components/layout/help-dialog";
+import { createClient } from "@/lib/supabase/client";
+import {
+  buildContactSearchTerms,
+  buildRecordResults,
+  isSearchableRecordQuery,
+  mergeContactRows,
+  normalizeRecordQuery,
+  RECORD_SEARCH_CONTACT_LOOKUP_LIMIT,
+  RECORD_SEARCH_CONVERSATION_FETCH_LIMIT,
+  RECORD_SEARCH_DEBOUNCE_MS,
+  type RecordSearchConversation,
+  type RecordSearchGroup,
+  type RecordSearchResult,
+} from "@/lib/search/record-search";
 import {
   Dialog,
   DialogContent,
@@ -82,15 +97,40 @@ function normalize(value: string): string {
 }
 
 /**
+ * Linha única da lista, seja registro (conversa/contato) ou tela/
+ * ação — teclado e aria-activedescendant andam sobre esta lista na
+ * ordem exibida.
+ */
+interface PaletteResult {
+  id: string;
+  group: RecordSearchGroup | PaletteItem["group"];
+  label: string;
+  sublabel?: string;
+  icon: typeof LayoutDashboard;
+  href?: string;
+  action?: () => void;
+}
+
+const NO_RECORD_RESULTS: RecordSearchResult[] = [];
+
+/**
  * Global search / jump-to (F26): Ctrl/⌘+K from anywhere, plus the
- * visible header button. Navigation + settings + quick actions.
- * (Conversation/contact record search needs a deep-link contract the
- * inbox/contacts pages don't expose yet — navigation only for now.)
+ * visible header button. A partir de 2 caracteres busca também
+ * registros — conversas (`/inbox?c=<id>`) e contatos
+ * (`/contacts?contact=<id>`) — agrupados antes das telas/ações.
+ * Falha na busca de registros é silenciosa: a navegação continua.
  */
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  // Resultados de registro etiquetados com o termo que os gerou:
+  // termo diferente do atual = resultado velho, não exibe (nem deixa
+  // o Enter cair num registro de outra busca).
+  const [recordSearch, setRecordSearch] = useState<{
+    query: string;
+    results: RecordSearchResult[];
+  } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const { t } = useTranslation();
@@ -99,6 +139,7 @@ export function CommandPalette() {
     if (next) {
       setQuery("");
       setActiveIndex(0);
+      setRecordSearch(null);
     }
     setOpen(next);
   };
@@ -126,15 +167,126 @@ export function CommandPalette() {
     }
   }, [open]);
 
-  const results = useMemo(() => {
-    const q = normalize(query.trim());
-    if (!q) return ITEMS;
-    return ITEMS.filter((item) =>
-      normalize(`${t(item.labelKey)} ${item.keywords}`).includes(q),
-    );
-  }, [query, t]);
+  // Busca de registros com debounce. Contatos por nome/telefone em
+  // queries separadas (sem .or() interpolado) e conversas pelos
+  // contact_id encontrados, recentes primeiro. RLS owner protege.
+  useEffect(() => {
+    if (!open || !isSearchableRecordQuery(query)) return;
+    const searchedQuery = normalizeRecordQuery(query);
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const supabase = createClient();
+        const terms = buildContactSearchTerms(searchedQuery);
+        const contactQuery = (column: "name" | "phone", pattern: string) =>
+          supabase
+            .from("contacts")
+            .select("id, name, phone")
+            .ilike(column, pattern)
+            .order("name", { ascending: true, nullsFirst: false })
+            .limit(RECORD_SEARCH_CONTACT_LOOKUP_LIMIT);
+        const [nameRes, phoneRes] = await Promise.all([
+          contactQuery("name", terms.namePattern),
+          terms.phonePattern
+            ? contactQuery("phone", terms.phonePattern)
+            : Promise.resolve({ data: [], error: null }),
+        ]);
+        if (nameRes.error) throw nameRes.error;
+        if (phoneRes.error) throw phoneRes.error;
+        const contacts = mergeContactRows(
+          nameRes.data ?? [],
+          phoneRes.data ?? [],
+        );
 
-  const run = (item: PaletteItem) => {
+        let conversations: RecordSearchConversation[] = [];
+        if (contacts.length > 0) {
+          const { data, error } = await supabase
+            .from("conversations")
+            .select("id, contact_id, last_message_text, last_message_at")
+            .in(
+              "contact_id",
+              contacts.map((c) => c.id),
+            )
+            // Arquivadas não estão na lista do inbox — o deep-link
+            // ?c= não abriria nada.
+            .is("archived_at", null)
+            .order("last_message_at", {
+              ascending: false,
+              nullsFirst: false,
+            })
+            .limit(RECORD_SEARCH_CONVERSATION_FETCH_LIMIT);
+          if (error) throw error;
+          conversations = data ?? [];
+        }
+
+        if (!cancelled) {
+          setRecordSearch({
+            query: searchedQuery,
+            results: buildRecordResults(contacts, conversations),
+          });
+        }
+      } catch {
+        // Erro silencioso: sem registros, telas/ações seguem usáveis.
+        if (!cancelled) {
+          setRecordSearch({ query: searchedQuery, results: [] });
+        }
+      }
+    }, RECORD_SEARCH_DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, query]);
+
+  const trimmedQuery = normalizeRecordQuery(query);
+  const recordResults =
+    recordSearch?.query === trimmedQuery
+      ? recordSearch.results
+      : NO_RECORD_RESULTS;
+  const searchingRecords =
+    open &&
+    isSearchableRecordQuery(query) &&
+    recordSearch?.query !== trimmedQuery;
+
+  const results = useMemo<PaletteResult[]>(() => {
+    const q = normalize(query.trim());
+    const navItems = q
+      ? ITEMS.filter((item) =>
+          normalize(`${t(item.labelKey)} ${item.keywords}`).includes(q),
+        )
+      : ITEMS;
+    return [
+      ...recordResults.map(
+        (record): PaletteResult => ({
+          id: record.id,
+          group: record.group,
+          label: record.label,
+          sublabel: record.sublabel || undefined,
+          icon: record.group === "conversations" ? MessageSquare : Users,
+          href: record.href,
+        }),
+      ),
+      ...navItems.map(
+        (item): PaletteResult => ({
+          id: item.id,
+          group: item.group,
+          label: t(item.labelKey),
+          icon: item.icon,
+          href: item.href,
+          action: item.action,
+        }),
+      ),
+    ];
+  }, [query, t, recordResults]);
+
+  // A lista muda de tamanho quando os registros chegam; o índice
+  // ativo nunca pode apontar pra fora dela.
+  const clampedActiveIndex =
+    results.length === 0
+      ? 0
+      : Math.min(activeIndex, results.length - 1);
+
+  const run = (item: PaletteResult) => {
     setOpen(false);
     if (item.action) {
       // Let the palette dialog close before help opens.
@@ -144,16 +296,30 @@ export function CommandPalette() {
     }
   };
 
+  const moveActive = (next: number) => {
+    if (results.length === 0) return;
+    const clamped = Math.max(0, Math.min(next, results.length - 1));
+    setActiveIndex(clamped);
+    const id = results[clamped]?.id;
+    if (id) {
+      requestAnimationFrame(() =>
+        document
+          .getElementById(`command-palette-${id}`)
+          ?.scrollIntoView({ block: "nearest" }),
+      );
+    }
+  };
+
   const onInputKey = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActiveIndex((i) => Math.min(i + 1, results.length - 1));
+      moveActive(clampedActiveIndex + 1);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setActiveIndex((i) => Math.max(i - 1, 0));
+      moveActive(clampedActiveIndex - 1);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const item = results[activeIndex];
+      const item = results[clampedActiveIndex];
       if (item) run(item);
     }
   };
@@ -184,8 +350,8 @@ export function CommandPalette() {
             aria-expanded="true"
             aria-controls="command-palette-list"
             aria-activedescendant={
-              results[activeIndex]
-                ? `command-palette-${results[activeIndex].id}`
+              results[clampedActiveIndex]
+                ? `command-palette-${results[clampedActiveIndex].id}`
                 : undefined
             }
             className="h-12 w-full bg-transparent text-sm text-white outline-none placeholder:text-slate-400"
@@ -194,13 +360,22 @@ export function CommandPalette() {
             Esc
           </kbd>
         </div>
+        {searchingRecords && (
+          <p
+            role="status"
+            className="flex items-center gap-2 px-4 pt-3 text-sm text-slate-400"
+          >
+            <Loader2 className="size-4 animate-spin" aria-hidden />
+            {t("commandPalette.searching")}
+          </p>
+        )}
         <ul
           id="command-palette-list"
           role="listbox"
           aria-label={t("commandPalette.title")}
           className="max-h-80 overflow-y-auto p-2"
         >
-          {results.length === 0 && (
+          {results.length === 0 && !searchingRecords && (
             <li className="px-3 py-6 text-center text-sm text-slate-400">
               {t("commandPalette.empty")}
             </li>
@@ -219,16 +394,23 @@ export function CommandPalette() {
                   type="button"
                   id={`command-palette-${item.id}`}
                   role="option"
-                  aria-selected={index === activeIndex}
+                  aria-selected={index === clampedActiveIndex}
                   onMouseEnter={() => setActiveIndex(index)}
                   onClick={() => run(item)}
                   className={cn(
                     "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-slate-200",
-                    index === activeIndex && "bg-slate-800 text-white",
+                    index === clampedActiveIndex && "bg-slate-800 text-white",
                   )}
                 >
                   <Icon className="size-4 shrink-0 text-slate-400" aria-hidden />
-                  {t(item.labelKey)}
+                  <span className="min-w-0">
+                    <span className="block truncate">{item.label}</span>
+                    {item.sublabel && (
+                      <span className="block truncate text-xs text-slate-400">
+                        {item.sublabel}
+                      </span>
+                    )}
+                  </span>
                 </button>
               </li>
             );

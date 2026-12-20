@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useTranslation } from '@/hooks/use-translation'
 import { loadCampaignOptions, saveAttribution } from '@/lib/mensurar/queries'
 import type { CampaignOption } from '@/lib/mensurar/types'
+import { formatPhoneBR } from '@/lib/format'
 
 interface Contact {
   id: string
@@ -138,9 +139,9 @@ export function AttributionModal({ open, onClose, onSaved, prefillContact }: Pro
               <div className="flex items-center justify-between rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5">
                 <div>
                   <p className="text-sm font-medium text-white">
-                    {selectedContact.name ?? selectedContact.phone}
+                    {selectedContact.name ?? formatPhoneBR(selectedContact.phone)}
                   </p>
-                  <p className="text-xs text-slate-400">{selectedContact.phone}</p>
+                  <p className="text-xs text-slate-400">{formatPhoneBR(selectedContact.phone)}</p>
                 </div>
                 {!prefillContact && (
                   <button
@@ -174,8 +175,8 @@ export function AttributionModal({ open, onClose, onSaved, prefillContact }: Pro
                         className="flex w-full items-start gap-2 px-3 py-2.5 text-left hover:bg-slate-800"
                       >
                         <div>
-                          <p className="text-sm text-white">{c.name ?? c.phone}</p>
-                          <p className="text-xs text-slate-400">{c.phone}</p>
+                          <p className="text-sm text-white">{c.name ?? formatPhoneBR(c.phone)}</p>
+                          <p className="text-xs text-slate-400">{formatPhoneBR(c.phone)}</p>
                         </div>
                       </button>
                     ))}

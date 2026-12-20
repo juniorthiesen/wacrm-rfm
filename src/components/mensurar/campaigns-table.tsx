@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { ChevronUp, ChevronDown } from 'lucide-react'
 import { useTranslation } from '@/hooks/use-translation'
 import type { CampaignBreakdownRow } from '@/lib/mensurar/types'
+import { formatMultiplier, formatNumber, formatPercent } from '@/lib/format'
 
 interface Props {
   data: CampaignBreakdownRow[]
@@ -26,10 +27,6 @@ function formatCurrency(v: number, locale: string): string {
   }).format(v)
 }
 
-function formatPct(v: number): string {
-  return `${(v * 100).toFixed(2)}%`
-}
-
 export function CampaignsTable({ data, loading, locale }: Props) {
   const { t } = useTranslation()
   const [sortKey, setSortKey] = useState<SortKey>('leads')
@@ -50,14 +47,14 @@ export function CampaignsTable({ data, loading, locale }: Props) {
   })
 
   const cols: { key: SortKey; label: string; fmt: (r: CampaignBreakdownRow) => string }[] = [
-    { key: 'leads', label: t('mensurar.colLeads'), fmt: (r) => r.leads.toLocaleString() },
-    { key: 'conversions', label: t('mensurar.colConversions'), fmt: (r) => r.conversions.toLocaleString() },
+    { key: 'leads', label: t('mensurar.colLeads'), fmt: (r) => formatNumber(r.leads, { locale }) },
+    { key: 'conversions', label: t('mensurar.colConversions'), fmt: (r) => formatNumber(r.conversions, { locale }) },
     { key: 'spend', label: t('mensurar.colSpend'), fmt: (r) => formatCurrency(r.spend, locale) },
     { key: 'cpl', label: t('mensurar.colCPL'), fmt: (r) => r.cpl > 0 ? formatCurrency(r.cpl, locale) : '—' },
     { key: 'revenue', label: t('mensurar.colRevenue'), fmt: (r) => formatCurrency(r.revenue, locale) },
-    { key: 'roas', label: t('mensurar.colROAS'), fmt: (r) => r.roas > 0 ? `${r.roas.toFixed(2)}x` : '—' },
-    { key: 'clicks', label: t('mensurar.colClicks'), fmt: (r) => r.clicks.toLocaleString() },
-    { key: 'ctr', label: 'CTR', fmt: (r) => formatPct(r.ctr) },
+    { key: 'roas', label: t('mensurar.colROAS'), fmt: (r) => r.roas > 0 ? formatMultiplier(r.roas, { locale }) : '—' },
+    { key: 'clicks', label: t('mensurar.colClicks'), fmt: (r) => formatNumber(r.clicks, { locale }) },
+    { key: 'ctr', label: 'CTR', fmt: (r) => formatPercent(r.ctr * 100, { locale, fractionDigits: 2 }) },
   ]
 
   if (loading) {

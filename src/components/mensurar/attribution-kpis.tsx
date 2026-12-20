@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from '@/hooks/use-translation'
 import type { AttributionKPIs } from '@/lib/mensurar/types'
+import { formatMultiplier, formatNumber } from '@/lib/format'
 
 interface Props {
   data: AttributionKPIs | null
@@ -25,10 +26,6 @@ function formatCurrency(v: number, locale: string): string {
   }).format(v)
 }
 
-function formatMultiplier(v: number): string {
-  return `${v.toFixed(2)}x`
-}
-
 export function AttributionKPIs({ data, loading, locale }: Props) {
   const { t } = useTranslation()
 
@@ -36,7 +33,7 @@ export function AttributionKPIs({ data, loading, locale }: Props) {
     {
       id: 'total-leads',
       label: t('mensurar.totalLeads'),
-      value: data ? data.totalLeads.toLocaleString() : '—',
+      value: data ? formatNumber(data.totalLeads, { locale }) : '—',
       icon: Users,
       color: 'text-blue-400',
       bg: 'bg-blue-500/10',
@@ -60,7 +57,7 @@ export function AttributionKPIs({ data, loading, locale }: Props) {
     {
       id: 'roas',
       label: t('mensurar.roas'),
-      value: data ? formatMultiplier(data.estimatedROAS) : '—',
+      value: data ? formatMultiplier(data.estimatedROAS, { locale }) : '—',
       icon: TrendingUp,
       color: 'text-emerald-400',
       bg: 'bg-emerald-500/10',

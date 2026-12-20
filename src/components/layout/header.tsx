@@ -1,27 +1,8 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import { useTranslation } from "@/hooks/use-translation";
 import { Menu, Search } from "lucide-react";
 import { openCommandPalette } from "@/components/layout/command-palette";
-
-// Complete title map (F7): every sidebar screen, matched by longest
-// prefix so sub-routes (e.g. /flows/[id]/runs, /ai-agent/knowledge)
-// keep their section title instead of falling back to the dashboard.
-const titleKeyMap: Record<string, string> = {
-  "/dashboard": "nav.dashboard",
-  "/inbox": "nav.inbox",
-  "/contacts": "nav.contacts",
-  "/pipelines": "nav.pipelines",
-  "/broadcasts": "nav.broadcasts",
-  "/automations": "nav.automations",
-  "/flows": "nav.flows",
-  "/mensurar": "nav.mensurar",
-  "/rfm": "nav.rfm",
-  "/audiences": "nav.audiences",
-  "/ai-agent": "nav.aiAgent",
-  "/settings": "nav.settings",
-};
 
 interface HeaderProps {
   /** Wired to the shell's drawer state. Used only on mobile — the
@@ -30,13 +11,7 @@ interface HeaderProps {
 }
 
 export function Header({ onOpenSidebar }: HeaderProps) {
-  const pathname = usePathname();
   const { t } = useTranslation();
-
-  const titlePath = Object.keys(titleKeyMap)
-    .filter((path) => pathname === path || pathname.startsWith(`${path}/`))
-    .sort((a, b) => b.length - a.length)[0];
-  const title = titlePath ? t(titleKeyMap[titlePath]) : t("nav.dashboard");
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-800 bg-slate-950 px-4 lg:px-6">
@@ -51,13 +26,11 @@ export function Header({ onOpenSidebar }: HeaderProps) {
       </button>
 
       {/*
-        Page title lives in each page's own <h1> (V2) — repeating it in
-        the topbar duplicated the heading. Kept sr-only here so the
-        current section is still announced / findable, and the visible
-        topbar space goes to global search (F26). The account menu
-        lives only in the sidebar (F7).
+        Page title lives in each page's own <h1> (V2) — the topbar
+        does not repeat it (nem sr-only: leitor de tela anunciava
+        "Painel" duas vezes). Topbar space goes to global search
+        (F26); the account menu lives only in the sidebar (F7).
       */}
-      <p className="sr-only">{title}</p>
 
       <button
         type="button"

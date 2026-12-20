@@ -52,6 +52,7 @@ import { MessageActions } from "./message-actions";
 import { MessageComposer } from "./message-composer";
 import { TemplatePicker } from "./template-picker";
 import { buildReplyPreview } from "./reply-quote";
+import { formatPhone } from "@/lib/contacts/phone";
 import { toast } from "sonner";
 
 interface ReplyDraft {
@@ -896,7 +897,7 @@ export function MessageThread({
         <dl className="mt-6 space-y-2 text-xs text-slate-500">
           {[
             ["j / k", "navegar entre conversas"],
-            ["/", "respostas rápidas no composer"],
+            ["/", "respostas rápidas no campo de mensagem"],
             ["Enter", "enviar mensagem"],
           ].map(([keys, label]) => (
             <div key={keys} className="flex items-center gap-3">
@@ -921,7 +922,8 @@ export function MessageThread({
     }
   };
 
-  const displayName = contact.name || contact.phone || contact.email || "?";
+  const displayName =
+    contact.name || formatPhone(contact.phone) || contact.email || "?";
   const messageGroups = groupMessagesByDate(messages);
   const currentStatus = STATUS_OPTIONS.find(
     (s) => s.value === conversation.status
@@ -956,7 +958,9 @@ export function MessageThread({
           </div>
           <div className="min-w-0">
             <h2 className="truncate text-sm font-semibold text-white">{displayName}</h2>
-            <p className="truncate text-xs text-slate-400">{contact.phone}</p>
+            <p className="truncate text-xs text-slate-400">
+              {formatPhone(contact.phone)}
+            </p>
           </div>
           {/* Session timer badge — hidden on the narrowest phones so
               the name + back arrow keep their room. */}
