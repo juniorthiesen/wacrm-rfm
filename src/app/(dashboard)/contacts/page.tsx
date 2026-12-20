@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { dedupedTagList } from '@/lib/tags/dedupe';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { useTranslation } from '@/hooks/use-translation';
@@ -401,7 +402,7 @@ export default function ContactsPage() {
         className="h-10 rounded-md border border-slate-700 bg-slate-900 px-2 text-sm text-slate-200 focus:border-primary focus:outline-none"
       >
         <option value="">Todas as etiquetas</option>
-        {Object.values(tagsMap)
+        {dedupedTagList(Object.values(tagsMap).sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '')))
           .sort((a, b) => a.name.localeCompare(b.name))
           .map((tag) => (
             <option key={tag.id} value={tag.id}>
@@ -446,7 +447,7 @@ export default function ContactsPage() {
             className="h-10 rounded-md border border-slate-700 bg-slate-900 px-2 text-sm text-slate-200 focus:border-primary focus:outline-none"
           >
             <option value="">Escolher etiqueta…</option>
-            {Object.values(tagsMap)
+            {dedupedTagList(Object.values(tagsMap).sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '')))
               .sort((a, b) => a.name.localeCompare(b.name))
               .map((tag) => (
                 <option key={tag.id} value={tag.id}>

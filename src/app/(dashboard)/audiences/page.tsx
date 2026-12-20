@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { Users, Download, Send, Loader2, X, Save, BookOpen } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
+import { dedupedTagList } from "@/lib/tags/dedupe"
 import { Button } from "@/components/ui/button"
 
 // ------------------------------------------------------------
@@ -150,8 +151,10 @@ export default function AudiencesPage() {
     void (async () => {
       const { data } = await supabase.auth.getSession()
       setUserId(data.session?.user?.id ?? null)
-      const { data: tagRows } = await supabase.from("tags").select("id, name").order("name")
-      setTags((tagRows as TagRow[]) ?? [])
+      // Order by created_at so dedupe keeps the canonical (oldest) copy
+      // that migration 058 retains; harmless once 058 is applied.
+      const { data: tagRows } = await supabase.from("tags").select("id, name").order("created_at", { ascending: true })
+      setTags(dedupedTagList((tagRows as TagRow[]) ?? []).sort((a, b) => a.name.localeCompare(b.name)))
       const { data: savedRows } = await supabase
         .from("saved_audiences")
         .select("id, name, filters")

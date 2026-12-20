@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { dedupeTagsByName } from '@/lib/tags/dedupe';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { toast } from 'sonner';
@@ -68,6 +69,7 @@ export function ContactDetailView({
 
   // Tags tab
   const [allTags, setAllTags] = useState<Tag[]>([]);
+  const [tagAliases, setTagAliases] = useState<Record<string, string[]>>({});
   const [contactTagIds, setContactTagIds] = useState<string[]>([]);
   const [savingTags, setSavingTags] = useState(false);
 
@@ -111,11 +113,15 @@ export function ContactDetailView({
     if (!contactId) return;
 
     const [tagsRes, contactTagsRes] = await Promise.all([
-      supabase.from('tags').select('*').order('name'),
+      supabase.from('tags').select('*').order('created_at', { ascending: true }),
       supabase.from('contact_tags').select('tag_id').eq('contact_id', contactId),
     ]);
 
-    if (tagsRes.data) setAllTags(tagsRes.data);
+    if (tagsRes.data) {
+      const deduped = dedupeTagsByName(tagsRes.data);
+      setAllTags(deduped.map((d) => d.tag).sort((a, b) => a.name.localeCompare(b.name)));
+      setTagAliases(Object.fromEntries(deduped.map((d) => [d.tag.id, d.aliasIds])));
+    }
     if (contactTagsRes.data) {
       setContactTagIds(contactTagsRes.data.map((ct) => ct.tag_id));
     }
@@ -525,7 +531,7 @@ export function ContactDetailView({
                   ) : (
                     <div className="flex flex-wrap gap-2">
                       {allTags.map((tag) => {
-                        const selected = contactTagIds.includes(tag.id);
+                        const selected = (tagAliases[tag.id] ?? [tag.id]).some((id) => contactTagIds.includes(id));
                         return (
                           <button
                             key={tag.id}

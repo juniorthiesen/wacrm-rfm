@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { dedupedTagList } from '@/lib/tags/dedupe';
 import { createClient } from '@/lib/supabase/client';
 import { toast } from 'sonner';
 import type { Contact, Tag, ContactTag } from '@/types';
@@ -64,8 +65,8 @@ export function ContactForm({
     const { data } = await supabase
       .from('tags')
       .select('*')
-      .order('name');
-    if (data) setTags(data);
+      .order('created_at', { ascending: true });
+    if (data) setTags(dedupedTagList(data).sort((a, b) => a.name.localeCompare(b.name)));
     setLoadingTags(false);
   }
 

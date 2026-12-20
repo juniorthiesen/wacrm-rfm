@@ -81,32 +81,48 @@ export async function findContactByPhoneOrEmail(
 }
 
 /**
- * Find-or-create a tag by name and return its id. There is no UNIQUE
- * constraint on tags(user_id, name) (see migration 001), so this mirrors
- * the read-then-insert pattern used elsewhere; a concurrent create is the
- * accepted, pre-existing trade-off.
+ * Find-or-create a tag by name and return its id.
+ *
+ * Migration 058 adds UNIQUE(user_id, name) after deduping the tens of
+ * thousands of duplicate rows production accumulated. This must behave
+ * correctly both before and after 058:
+ *  - Lookup takes the OLDEST copy (order + limit 1). The previous
+ *    maybeSingle() errored whenever duplicates existed, returned no
+ *    row, and the insert below created yet another copy on every
+ *    order — the amplifier that produced 43k duplicate tags.
+ *  - Insert treats a unique violation (23505, possible once 058 is
+ *    applied and two orders race) as "someone else created it" and
+ *    re-reads the canonical row instead of failing.
  */
-async function ensureTag(
+export async function ensureTag(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   db: SupabaseClient<any>,
   userId: string,
   name: string,
   color: string,
 ): Promise<string | null> {
-  const { data: existing } = await db
-    .from("tags")
-    .select("id")
-    .eq("user_id", userId)
-    .eq("name", name)
-    .maybeSingle();
-  if (existing?.id) return existing.id as string;
+  const findOldest = async (): Promise<string | null> => {
+    const { data } = await db
+      .from("tags")
+      .select("id")
+      .eq("user_id", userId)
+      .eq("name", name)
+      .order("created_at", { ascending: true })
+      .limit(1);
+    return (data?.[0]?.id as string | undefined) ?? null;
+  };
 
-  const { data: created } = await db
+  const existing = await findOldest();
+  if (existing) return existing;
+
+  const { data: created, error } = await db
     .from("tags")
     .insert({ user_id: userId, name, color })
     .select("id")
     .single();
-  return (created?.id as string | undefined) ?? null;
+  if (created?.id) return created.id as string;
+  if (error?.code === "23505") return findOldest();
+  return null;
 }
 
 /**
