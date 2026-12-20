@@ -1,20 +1,27 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseAdmin } from "@/lib/automations/admin-client";
 import { createReverseLogistics } from "@/lib/correios/client";
+import { extensionOwner } from "@/lib/extension-auth";
+import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from "@/lib/rate-limit";
 
 export async function GET(request: NextRequest) {
-  const apiKey = request.headers.get("x-api-key") || request.nextUrl.searchParams.get("api_key");
-  const expectedKey = process.env.EXTENSION_API_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (!apiKey || (expectedKey && apiKey !== expectedKey)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const ownerId = extensionOwner(request);
+  if (!ownerId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const limit = checkRateLimit(`extension:${ownerId}`, RATE_LIMITS.whatsappAdmin);
+  if (!limit.success) return rateLimitResponse(limit);
 
   const phone = request.nextUrl.searchParams.get("phone");
   const orderNumber = request.nextUrl.searchParams.get("order_number");
 
+  if (!phone && !orderNumber) {
+    return NextResponse.json({ error: "phone or order_number is required" }, { status: 400 });
+  }
   const supabase = supabaseAdmin();
-  let query = supabase.from("exchanges").select("*").order("created_at", { ascending: false });
+  let query = supabase
+    .from("exchanges")
+    .select("id, order_number, customer_name, customer_phone, status, tracking_code, e_ticket_code, expires_at, items, reason, sender_address, created_at")
+    .eq("user_id", ownerId)
+    .order("created_at", { ascending: false });
 
   if (orderNumber) {
     query = query.eq("order_number", orderNumber);
@@ -33,12 +40,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const apiKey = request.headers.get("x-api-key") || request.nextUrl.searchParams.get("api_key");
-  const expectedKey = process.env.EXTENSION_API_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (!apiKey || (expectedKey && apiKey !== expectedKey)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const ownerId = extensionOwner(request);
+  if (!ownerId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const limit = checkRateLimit(`extension:${ownerId}`, RATE_LIMITS.whatsappAdmin);
+  if (!limit.success) return rateLimitResponse(limit);
 
   try {
     const body = await request.json();
@@ -71,13 +76,14 @@ export async function POST(request: NextRequest) {
     const validUntilBr = validUntilParts.length === 3 ? `${validUntilParts[2]}/${validUntilParts[1]}/${validUntilParts[0]}` : result.validUntil;
 
     // Build friendly customer WhatsApp message
-    const itemsText = (items || []).map((i: any) => `- ${i.quantity || 1}x ${i.name}`).join("\n");
+    const itemsText = (items || []).map((i: { quantity?: number; name?: string }) => `- ${i.quantity || 1}x ${i.name}`).join("\n");
     const messageTemplate = `*Solicitação de Troca Autorizada! 🔄*\n\nPedido: *#${orderNumber}*\n${itemsText ? `Itens a devolver:\n${itemsText}\n\n` : ""}📦 *Código de Postagem Correios:* *${codeToPresent}*\n📅 *Validade:* até *${validUntilBr}*\n\n*Instruções:*\n1. Coloque as peças embaladas (pode usar a mesma caixa/embalagem virada do avesso).\n2. Apresente este código em qualquer agência dos Correios.\n3. O envio é 100% gratuito para você!\n\nAssim que postar, já começamos a preparar o seu novo envio! ✨`;
 
     // Persist exchange to Supabase
     const supabase = supabaseAdmin();
     try {
       await supabase.from("exchanges").insert({
+        user_id: ownerId,
         order_number: String(orderNumber),
         customer_name: client.nome,
         customer_phone: phone || client.telefone || null,
@@ -100,8 +106,8 @@ export async function POST(request: NextRequest) {
       validUntil: validUntilBr,
       messageTemplate,
     });
-  } catch (err: any) {
+  } catch (err) {
     console.error("[WACRM] Error in create exchange route:", err);
-    return NextResponse.json({ error: err.message || "Erro interno do servidor" }, { status: 500 });
+    return NextResponse.json({ error: (err instanceof Error ? err.message : "") || "Erro interno do servidor" }, { status: 500 });
   }
 }

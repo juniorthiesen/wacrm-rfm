@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/server"
+import { decryptCredentials } from "@/lib/commerce/credentials"
+import { safeFetch } from "@/lib/webhooks/safe-fetch"
 
 /**
  * Sanity-check the saved WooCommerce credentials by hitting the
@@ -39,10 +41,7 @@ export async function POST() {
       { status: 400 },
     )
   }
-  const creds = (config.credentials ?? {}) as {
-    consumer_key?: string
-    consumer_secret?: string
-  }
+  const creds = decryptCredentials(config.credentials)
   if (!creds.consumer_key || !creds.consumer_secret) {
     return NextResponse.json(
       {
@@ -68,12 +67,17 @@ export async function POST() {
   const url = `${config.store_url.replace(/\/+$/, "")}/wp-json/wc/v3/system_status?_fields=environment`
 
   try {
-    const res = await fetch(url, {
-      headers: { Authorization: authHeader, Accept: "application/json" },
-      // Don't let a slow shop block the user — WP can be very slow on
-      // shared hosting and we just want a yes/no.
-      signal: AbortSignal.timeout(10_000),
-    })
+    // Operator-supplied store_url + credentials: SSRF-guarded and
+    // redirects never followed, so credentials can't be bounced to
+    // another origin (same rule as the sync client).
+    const res = await safeFetch(
+      url,
+      {
+        headers: { Authorization: authHeader, Accept: "application/json" },
+        signal: AbortSignal.timeout(10_000),
+      },
+      { maxRedirects: 0 },
+    )
     if (!res.ok) {
       let detail = `HTTP ${res.status}`
       try {

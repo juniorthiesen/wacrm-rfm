@@ -15,7 +15,7 @@ import { decrypt } from "@/lib/whatsapp/encryption";
  * Which tenant's signing secret to use is only known after finding the message
  * the event refers to, so the flow is: parse (untrusted) → look the message up
  * (read-only) → verify the signature with that tenant's secret (or the
- * RESEND_WEBHOOK_SECRET fallback) → only then write. Unknown messages and
+ * RESEND_WEBHOOK_SECRET fallback bound via RESEND_WEBHOOK_USER_ID) → write. Unknown messages and
  * event types we don't track answer 200 so Resend stops retrying.
  *
  * Public route (not under any middleware-protected path).
@@ -41,9 +41,16 @@ export async function POST(request: NextRequest) {
   if (!message) return NextResponse.json({ ok: true, matched: false });
 
   const config = await store.getConfig(message.user_id);
+  // Global fallback secret is bound to one tenant (T1b): without
+  // RESEND_WEBHOOK_USER_ID matching the message owner it is not used,
+  // so holding it cannot forge events for other tenants.
+  const globalSecret =
+    process.env.RESEND_WEBHOOK_USER_ID === message.user_id
+      ? process.env.RESEND_WEBHOOK_SECRET
+      : undefined;
   const secret = config?.webhook_secret_encrypted
     ? decrypt(config.webhook_secret_encrypted)
-    : process.env.RESEND_WEBHOOK_SECRET;
+    : globalSecret;
 
   const verified =
     !!secret &&

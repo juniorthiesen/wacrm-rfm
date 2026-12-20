@@ -109,6 +109,7 @@ export async function PATCH(
       .from('automations')
       .update(update)
       .eq('id', id)
+      .eq('user_id', user.id)
     if (updErr) return NextResponse.json({ error: updErr.message }, { status: 500 })
   }
 

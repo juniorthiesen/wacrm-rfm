@@ -20,11 +20,42 @@ export const ENCRYPTED_COLUMNS = [
     table: 'email_config',
     columns: ['api_key_encrypted', 'webhook_secret_encrypted'],
   },
+  // T1b: historically plaintext, now `enc1:`-wrapped (storedSecret).
+  // The walk also migrates legacy plaintext rows to ciphertext.
+  { table: 'meta_ads_config', columns: ['access_token'], storedSecret: true },
+  {
+    table: 'integration_configs',
+    columns: ['webhook_secret'],
+    storedSecret: true,
+    jsonColumns: [
+      {
+        column: 'credentials',
+        keys: [
+          'consumer_key',
+          'consumer_secret',
+          'access_token',
+          'api_key',
+          'api_secret',
+          'secret',
+          'token',
+        ],
+      },
+    ],
+  },
 ] as const
+
+export type JsonSecretColumn = {
+  column: string
+  keys: readonly string[]
+}
 
 export type EncryptedTable = {
   table: string
   columns: readonly string[]
+  /** Values use the `enc1:` wrapper; legacy plaintext is migrated. */
+  storedSecret?: boolean
+  /** Secret string fields nested inside a JSONB column. */
+  jsonColumns?: readonly JsonSecretColumn[]
 }
 
 export const DEFAULT_BATCH_SIZE = 200
@@ -62,7 +93,10 @@ export type TableRotationResult = {
 export type EncryptedRow = {
   id: string
   userId: string
+  /** Keyed by column, or `column.key` for JSONB-nested secrets. */
   values: ReadonlyMap<string, string>
+  /** Original JSONB objects, for merge + compare-and-swap. */
+  jsonOriginals: ReadonlyMap<string, Record<string, unknown>>
 }
 
 export type ColumnPlan = {
@@ -72,8 +106,8 @@ export type ColumnPlan = {
 
 export type RotationDeps = {
   db: SupabaseClient
-  isStale: (value: string) => boolean
-  reencrypt: (value: string) => string
+  isStale: (value: string, table: EncryptedTable) => boolean
+  reencrypt: (value: string, table: EncryptedTable) => string
   options: RotationOptions
 }
 
@@ -125,7 +159,7 @@ export function emptyCounts(): RotationCounts {
 
 export function toEncryptedRow(
   raw: unknown,
-  columns: readonly string[],
+  table: EncryptedTable,
 ): EncryptedRow | null {
   if (typeof raw !== 'object' || raw === null) return null
   const record = new Map<string, unknown>(Object.entries(raw))
@@ -133,27 +167,42 @@ export function toEncryptedRow(
   const userId = record.get('user_id')
   if (typeof id !== 'string' || typeof userId !== 'string') return null
   const values = new Map<string, string>()
-  for (const column of columns) {
+  for (const column of table.columns) {
     const value = record.get(column)
     if (typeof value === 'string' && value !== '') values.set(column, value)
   }
-  return { id, userId, values }
+  const jsonOriginals = new Map<string, Record<string, unknown>>()
+  for (const json of table.jsonColumns ?? []) {
+    const obj = record.get(json.column)
+    if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) continue
+    const entries = Object.entries(obj)
+    jsonOriginals.set(json.column, Object.fromEntries(entries))
+    for (const key of json.keys) {
+      const value = entries.find(([k]) => k === key)?.[1]
+      if (typeof value === 'string' && value !== '') {
+        values.set(`${json.column}.${key}`, value)
+      }
+    }
+  }
+  return { id, userId, values, jsonOriginals }
 }
 
 export function planRowRotation(
   row: EncryptedRow,
-  isStale: (value: string) => boolean,
+  table: EncryptedTable,
+  isStale: (value: string, table: EncryptedTable) => boolean,
 ): ColumnPlan {
   const plan: ColumnPlan = { current: [], stale: [] }
   for (const [column, value] of row.values) {
-    if (isStale(value)) plan.stale.push(column)
+    if (isStale(value, table)) plan.stale.push(column)
     else plan.current.push(column)
   }
   return plan
 }
 
 export function selectColumns(table: EncryptedTable): string {
-  return ['id', 'user_id', ...table.columns].join(', ')
+  const json = (table.jsonColumns ?? []).map((j) => j.column)
+  return ['id', 'user_id', ...table.columns, ...json].join(', ')
 }
 
 export function formatRotationSummary(
@@ -203,7 +252,7 @@ async function writeRow(
   table: EncryptedTable,
   deps: RotationDeps,
   row: EncryptedRow,
-  patch: Record<string, string>,
+  patch: Record<string, unknown>,
 ): Promise<boolean> {
   let query = deps.db
     .from(table.table)
@@ -214,7 +263,11 @@ async function writeRow(
   // ciphertext we decrypted. A concurrent save wins; we report a
   // conflict instead of clobbering it.
   for (const column of Object.keys(patch)) {
-    query = query.eq(column, row.values.get(column) ?? '')
+    const jsonOriginal = row.jsonOriginals.get(column)
+    query = query.eq(
+      column,
+      (jsonOriginal ?? row.values.get(column) ?? '') as never,
+    )
   }
   const { data, error } = await query.select('id')
   if (error) {
@@ -233,20 +286,38 @@ async function rotateRow(
   row: EncryptedRow,
   result: TableRotationResult,
 ): Promise<void> {
-  const plan = planRowRotation(row, deps.isStale)
+  const plan = planRowRotation(row, table, deps.isStale)
   result.counts.scanned += row.values.size
   result.counts.current += plan.current.length
-  const patch: Record<string, string> = {}
+  const patch: Record<string, unknown> = {}
+  let rotatable = 0
   for (const column of plan.stale) {
     try {
-      patch[column] = deps.reencrypt(row.values.get(column) ?? '')
+      const next = deps.reencrypt(row.values.get(column) ?? '', table)
+      const dot = column.indexOf('.')
+      const jsonColumn =
+        dot > 0 &&
+        (table.jsonColumns ?? []).some((j) => j.column === column.slice(0, dot))
+          ? column.slice(0, dot)
+          : null
+      if (jsonColumn) {
+        const merged = {
+          ...(patch[jsonColumn] as Record<string, unknown> | undefined) ??
+            row.jsonOriginals.get(jsonColumn) ??
+            {},
+          [column.slice(dot + 1)]: next,
+        }
+        patch[jsonColumn] = merged
+      } else {
+        patch[column] = next
+      }
+      rotatable += 1
     } catch {
       // Wrong/missing key or corrupt value: count it, never write.
       result.counts.failed += 1
       result.failures.push({ table: table.table, id: row.id, column })
     }
   }
-  const rotatable = Object.keys(patch).length
   if (rotatable === 0) return
   if (deps.options.dryRun || (await writeRow(table, deps, row, patch))) {
     result.counts.rotated += rotatable
@@ -268,7 +339,7 @@ export async function rotateTable(
   for (;;) {
     const batch = await fetchBatch(table, deps, afterId)
     for (const raw of batch) {
-      const row = toEncryptedRow(raw, table.columns)
+      const row = toEncryptedRow(raw, table)
       if (!row) {
         throw new RotationQueryError(
           table.table,

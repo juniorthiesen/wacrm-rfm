@@ -200,7 +200,7 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
   if (lastError) throw lastError
 
   if (workingPhone !== sanitized) {
-    await db.from('contacts').update({ phone: workingPhone }).eq('id', contact.id)
+    await db.from('contacts').update({ phone: workingPhone }).eq('id', contact.id).eq('user_id', input.userId)
   }
 
   // Resolve the conversation only now that the send succeeded. Creating
@@ -209,6 +209,16 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
   // caller already had a conversation id we use it; otherwise find-or-
   // create here, after the message is guaranteed to exist.
   let conversationId = input.conversationId
+  if (conversationId) {
+    const { data: ownedConv } = await db
+      .from('conversations')
+      .select('id')
+      .eq('id', conversationId)
+      .eq('user_id', input.userId)
+      .eq('contact_id', input.contactId)
+      .maybeSingle()
+    if (!ownedConv) conversationId = null
+  }
   if (!conversationId) {
     const { data: existingConv } = await db
       .from('conversations')
@@ -280,6 +290,7 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
       updated_at: new Date().toISOString(),
     })
     .eq('id', conversationId)
+    .eq('user_id', input.userId)
 
   return { whatsapp_message_id: waMessageId }
 }

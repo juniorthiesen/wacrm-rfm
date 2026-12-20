@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import type { MetaSyncResult } from '@/lib/mensurar/types'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { parseMetaGraphUrl } from '@/lib/whatsapp/meta-media-url'
+import { decryptStoredSecret } from '@/lib/whatsapp/encryption'
 
 // Meta Marketing API version
 const META_API_VERSION = 'v23.0'
@@ -60,6 +61,7 @@ export async function POST(req: Request) {
       )
     }
 
+    const accessToken = decryptStoredSecret(config.access_token)
     const body = await req.json().catch(() => ({}))
     const days: number = body.days ?? 30
 
@@ -84,13 +86,12 @@ export async function POST(req: Request) {
     const rows: MetaInsightRow[] = []
     let url: string | null =
       `https://graph.facebook.com/${META_API_VERSION}/${config.ad_account_id}/insights` +
-      `?fields=${fields}&level=adset&date_preset=${datePreset}&time_increment=1` +
-      `&access_token=${encodeURIComponent(config.access_token)}&limit=500`
+      `?fields=${fields}&level=adset&date_preset=${datePreset}&time_increment=1&limit=500`
 
     while (url) {
       // paging.next comes from Meta's body and the URL carries the
       // access token — only ever fetch graph.facebook.com.
-      const resp = await fetch(parseMetaGraphUrl(url), { redirect: 'manual' })
+      const resp = await fetch(parseMetaGraphUrl(url), { redirect: 'manual', headers: { Authorization: `Bearer ${accessToken}` } })
       if (!resp.ok) {
         const errBody = await resp.text()
         return NextResponse.json(
@@ -188,10 +189,8 @@ export async function GET() {
 
     const url =
       `https://graph.facebook.com/${META_API_VERSION}/${config.ad_account_id}` +
-      `?fields=name,currency,account_status` +
-      `&access_token=${encodeURIComponent(config.access_token)}`
-
-    const resp = await fetch(parseMetaGraphUrl(url), { redirect: 'manual' })
+      `?fields=name,currency,account_status`
+    const resp = await fetch(parseMetaGraphUrl(url), { redirect: 'manual', headers: { Authorization: `Bearer ${decryptStoredSecret(config.access_token)}` } })
     if (!resp.ok) {
       const errBody = await resp.text()
       return NextResponse.json({ ok: false, error: errBody })

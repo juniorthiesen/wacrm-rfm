@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { decryptCredentials } from "@/lib/commerce/credentials";
 import { createClient as createServerClient } from "@/lib/supabase/server";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import {
@@ -110,10 +111,8 @@ export async function POST() {
     );
     return NextResponse.json({ error: "Not connected" }, { status: 404 });
   }
-  if (
-    !config.credentials?.consumer_key ||
-    !config.credentials?.consumer_secret
-  ) {
+  const credentials = decryptCredentials(config.credentials);
+  if (!credentials.consumer_key || !credentials.consumer_secret) {
     return NextResponse.json(
       { error: "Missing consumer_key/consumer_secret" },
       { status: 400 },
@@ -122,8 +121,8 @@ export async function POST() {
 
   const cfg: WooClientConfig = {
     storeUrl: config.store_url,
-    consumerKey: config.credentials.consumer_key,
-    consumerSecret: config.credentials.consumer_secret,
+    consumerKey: credentials.consumer_key,
+    consumerSecret: credentials.consumer_secret,
   };
 
   // Resume or start fresh. "completed" + new POST = restart.

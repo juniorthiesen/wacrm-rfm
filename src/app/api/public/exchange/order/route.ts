@@ -1,7 +1,35 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { decryptCredentials } from "@/lib/commerce/credentials";
 import { supabaseAdmin } from "@/lib/automations/admin-client";
 import { safeFetch } from "@/lib/webhooks/safe-fetch";
 import { checkRateLimit, getClientIp, rateLimitResponse, RATE_LIMITS } from "@/lib/rate-limit";
+
+interface WooMeta { key?: string; value?: unknown; display_key?: string; display_value?: unknown }
+interface WooAddress {
+  first_name?: string; last_name?: string; phone?: string; email?: string;
+  cpf?: string; address_1?: string; address_2?: string; postcode?: string;
+  city?: string; state?: string; number?: string; neighborhood?: string;
+}
+interface WooLineItem {
+  id?: number; product_id?: number; name?: string; quantity?: number;
+  total?: string; meta_data?: WooMeta[]; image?: { src?: string } | null;
+}
+interface WooOrder {
+  id?: number; number?: string; status?: string; date_created?: string;
+  billing?: WooAddress; shipping?: WooAddress;
+  meta_data?: WooMeta[]; line_items?: WooLineItem[];
+}
+interface DbLineItem { product_id?: number; name?: string; quantity?: number; size?: string; total?: number }
+interface DbOrder {
+  id: string; user_id: string; order_number: string | null;
+  external_order_id: string | null; status: string;
+  customer_email: string | null; customer_phone: string | null;
+  line_items: DbLineItem[] | null; ordered_at: string; contact_id: string | null;
+  contacts: {
+    id: string; name: string; phone: string;
+    metadata: { cpf?: string; address?: unknown } | null;
+  } | null;
+}
 
 export async function GET(request: NextRequest) {
   // Unauthenticated lookup that fans out to WooCommerce with store
@@ -21,24 +49,32 @@ export async function GET(request: NextRequest) {
 
     const cleanOrderNumber = orderNumberParam.replace(/#/g, "").trim();
     const cleanCpf = (cpfParam || "").replace(/\D/g, "");
+    // Fail closed (T1b): order numbers are sequential/guessable, so
+    // the full CPF is the proof of ownership. No CPF, no PII.
+    if (cleanCpf.length !== 11) {
+      return NextResponse.json(
+        { error: "Informe o CPF completo do titular do pedido." },
+        { status: 400 }
+      );
+    }
     const supabase = supabaseAdmin();
 
     // 1. Tentar buscar primeiro via WooCommerce se houver integração ativa
-    let wooOrder: any = null;
-    const { data: wooConfig } = await supabase
+    let wooOrder: WooOrder | null = null;
+    // Tenant binding: only use the direct Woo lookup when exactly
+    // one tenant has an active store; otherwise it would be a guess
+    // whose credentials/PII to serve.
+    const { data: wooConfigs } = await supabase
       .from("integration_configs")
-      .select("store_url, credentials, status")
+      .select("store_url, credentials, status, user_id")
       .eq("platform", "woocommerce")
       .eq("status", "active")
-      .limit(1)
-      .maybeSingle();
+      .limit(2);
+    const wooConfig = wooConfigs?.length === 1 ? wooConfigs[0] : null;
 
     if (wooConfig?.store_url && wooConfig?.credentials) {
       try {
-        const { consumer_key, consumer_secret } = wooConfig.credentials as {
-          consumer_key?: string;
-          consumer_secret?: string;
-        };
+        const { consumer_key, consumer_secret } = decryptCredentials(wooConfig.credentials);
 
         if (consumer_key && consumer_secret) {
           const baseUrl = wooConfig.store_url.replace(/\/+$/, "");
@@ -47,13 +83,13 @@ export async function GET(request: NextRequest) {
           // Tentar buscar por ID direto
           // store_url is operator-supplied and credentials ride
           // along: SSRF-guarded, no redirect following.
-          const res = await safeFetch(`${baseUrl}/wp-json/wc/v3/orders/${cleanOrderNumber}`, {
+          const res = await safeFetch(`${baseUrl}/wp-json/wc/v3/orders/${encodeURIComponent(cleanOrderNumber)}`, {
             headers: { Authorization: authHeader },
             signal: AbortSignal.timeout(15_000),
           }, { maxRedirects: 0 });
 
           if (res.ok) {
-            wooOrder = await res.json();
+            wooOrder = (await res.json()) as WooOrder;
           }
         }
       } catch (e) {
@@ -65,33 +101,28 @@ export async function GET(request: NextRequest) {
     if (wooOrder) {
       // Extrair meta_data útil
       const getMeta = (key: string) => {
-        const item = wooOrder.meta_data?.find((m: any) => m.key === key || m.key === `_${key}`);
-        return item?.value || "";
+        const item = wooOrder.meta_data?.find((m: WooMeta) => m.key === key || m.key === `_${key}`);
+        return typeof item?.value === "string" ? item.value : "";
       };
 
       const orderCpf = (wooOrder.billing?.cpf || getMeta("billing_cpf") || "").replace(/\D/g, "");
 
-      // Se o cliente forneceu CPF e o pedido tem CPF, validar
-      if (cleanCpf && orderCpf && cleanCpf.length >= 4 && orderCpf.length >= 4) {
-        const inputTail = cleanCpf.slice(-4);
-        const orderTail = orderCpf.slice(-4);
-        if (inputTail !== orderTail && cleanCpf !== orderCpf) {
-          return NextResponse.json(
-            { error: "O CPF informado não confere com o titular deste pedido." },
-            { status: 403 }
-          );
-        }
+      if (!orderCpf || cleanCpf !== orderCpf) {
+        return NextResponse.json(
+          { error: "O CPF informado não confere com o titular deste pedido." },
+          { status: 403 }
+        );
       }
 
       const shipping = wooOrder.shipping?.address_1 ? wooOrder.shipping : wooOrder.billing;
       const streetNumber = shipping?.number || getMeta("shipping_number") || getMeta("billing_number") || "";
       const neighborhood = shipping?.neighborhood || getMeta("shipping_neighborhood") || getMeta("billing_neighborhood") || "";
 
-      const items = (wooOrder.line_items || []).map((li: any) => {
+      const items = (wooOrder.line_items || []).map((li: WooLineItem) => {
         // Encontrar variação de tamanho nas meta_data
         let size = "";
         if (Array.isArray(li.meta_data)) {
-          const sizeMeta = li.meta_data.find((m: any) =>
+          const sizeMeta = li.meta_data.find((m: WooMeta) =>
             /tamanho|size|pa_tamanho/i.test(m.key || "") || /tamanho/i.test(m.display_key || "")
           );
           if (sizeMeta) {
@@ -105,7 +136,7 @@ export async function GET(request: NextRequest) {
           name: li.name,
           quantity: li.quantity,
           original_size: size || "Padrão",
-          price: parseFloat(li.total || 0),
+          price: parseFloat(li.total || "0"),
           image: li.image?.src || null,
         };
       });
@@ -118,7 +149,7 @@ export async function GET(request: NextRequest) {
           customer_name: `${wooOrder.billing?.first_name || ""} ${wooOrder.billing?.last_name || ""}`.trim(),
           customer_phone: wooOrder.billing?.phone || "",
           customer_email: wooOrder.billing?.email || "",
-          customer_cpf: orderCpf,
+          customer_cpf: `***.***.***-${orderCpf.slice(-2)}`,
           status: wooOrder.status,
           date_created: wooOrder.date_created,
           shipping_address: {
@@ -135,51 +166,40 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // 3. Fallback: Buscar na tabela orders local do Supabase
-    const { data: dbOrder } = await supabase
-      .from("orders")
-      .select(`
-        id,
-        order_number,
-        external_order_id,
-        status,
-        customer_email,
-        customer_phone,
-        line_items,
-        ordered_at,
-        contact_id,
-        contacts (
-          id,
-          name,
-          phone,
-          metadata
-        )
-      `)
-      .or(`order_number.eq.${cleanOrderNumber},external_order_id.eq.${cleanOrderNumber}`)
-      .limit(1)
-      .maybeSingle();
+    // 3. Fallback: Buscar na tabela orders local do Supabase.
+    // Two .eq() queries (never interpolated .or()), then exact CPF
+    // match; ambiguous cross-tenant matches are refused.
+    const orderSelect = `
+        id, user_id, order_number, external_order_id, status,
+        customer_email, customer_phone, line_items, ordered_at, contact_id,
+        contacts ( id, name, phone, metadata )
+      `;
+    const [byNumber, byExternal] = await Promise.all([
+      supabase.from("orders").select(orderSelect).eq("order_number", cleanOrderNumber).limit(5),
+      supabase.from("orders").select(orderSelect).eq("external_order_id", cleanOrderNumber).limit(5),
+    ]);
+    const candidates = ([...(byNumber.data ?? []), ...(byExternal.data ?? [])] as unknown as DbOrder[]).filter(
+      (o: DbOrder, i: number, arr: DbOrder[]) => arr.findIndex((x) => x.id === o.id) === i,
+    );
+    const cpfOf = (o: DbOrder) =>
+      String(o.contacts?.metadata?.cpf ?? "").replace(/\D/g, "");
+    const verified = candidates.filter((o: DbOrder) => cpfOf(o) === cleanCpf);
+    const dbOrder: DbOrder | null = verified.length === 1 ? verified[0] : null;
 
     if (!dbOrder) {
       return NextResponse.json(
-        { found: false, message: "Pedido não localizado. Preencha os campos manualmente." },
-        { status: 404 }
+        candidates.length > 0
+          ? { error: "O CPF informado não confere com o titular deste pedido." }
+          : { found: false, message: "Pedido não localizado. Preencha os campos manualmente." },
+        { status: candidates.length > 0 ? 403 : 404 }
       );
     }
 
-    const contact = (dbOrder as any).contacts;
-    const contactMeta = (contact?.metadata as any) || {};
+    const contact = dbOrder.contacts;
+    const contactMeta = contact?.metadata || {};
     const contactCpf = (contactMeta.cpf || "").replace(/\D/g, "");
 
-    if (cleanCpf && contactCpf && cleanCpf.length >= 4 && contactCpf.length >= 4) {
-      if (cleanCpf.slice(-4) !== contactCpf.slice(-4) && cleanCpf !== contactCpf) {
-        return NextResponse.json(
-          { error: "O CPF informado não confere com o titular deste pedido." },
-          { status: 403 }
-        );
-      }
-    }
-
-    const items = ((dbOrder.line_items as any[]) || []).map((li: any, idx: number) => ({
+    const items = (dbOrder.line_items || []).map((li: DbLineItem, idx: number) => ({
       id: li.product_id || idx,
       name: li.name || "Produto",
       quantity: li.quantity || 1,
@@ -195,14 +215,14 @@ export async function GET(request: NextRequest) {
         customer_name: contact?.name || "",
         customer_phone: dbOrder.customer_phone || contact?.phone || "",
         customer_email: dbOrder.customer_email || "",
-        customer_cpf: contactCpf,
+        customer_cpf: `***.***.***-${contactCpf.slice(-2)}`,
         status: dbOrder.status,
         date_created: dbOrder.ordered_at,
         shipping_address: contactMeta.address || null,
         items,
       },
     });
-  } catch (err: any) {
+  } catch (err) {
     console.error("[public/exchange/order] Erro:", err);
     return NextResponse.json(
       { error: "Erro ao buscar pedido. Você pode preencher manualmente." },

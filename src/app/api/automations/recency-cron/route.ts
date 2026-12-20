@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { cronAuth } from '@/lib/cron-auth'
 import { supabaseAdmin } from '@/lib/automations/admin-client';
 import { runAutomationForContact } from '@/lib/automations/engine';
 import { loadRegueReadiness } from '@/lib/automations/regua-preflight';
@@ -40,14 +41,13 @@ function firstNameOf(name: string | null): string {
 }
 
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET ?? process.env.AUTOMATION_CRON_SECRET;
-  if (!secret)
-    return NextResponse.json({ error: 'cron not configured' }, { status: 503 });
-  const authed =
-    request.headers.get('authorization') === `Bearer ${secret}` ||
-    request.headers.get('x-cron-secret') === secret;
-  if (!authed)
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const auth = cronAuth(request)
+  if (auth === 'unconfigured') {
+    return NextResponse.json({ error: 'cron not configured' }, { status: 503 })
+  }
+  if (auth !== 'ok') {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
 
   const startedAt = Date.now();
   const shouldStop = () => Date.now() - startedAt > TIME_BUDGET_MS;

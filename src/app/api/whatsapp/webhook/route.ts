@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
 import { normalizePhone } from '@/lib/whatsapp/phone-utils'
 import { verifyMetaWebhookSignature, verifyTokenMatches } from '@/lib/whatsapp/webhook-signature'
+import { resolveWebhookOwner } from '@/lib/whatsapp/webhook-scope'
 import { readCappedBody } from '@/lib/whatsapp/webhook-body'
 import { runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
@@ -216,18 +217,14 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
   for (const entry of body.entry) {
     for (const change of entry.changes) {
       const value = change.value
+      if (!value.statuses && (!value.messages || !value.contacts)) continue
 
-      // Handle status updates
-      if (value.statuses) {
-        for (const status of value.statuses) {
-          await handleStatusUpdate(status)
-        }
-      }
-
-      // Handle incoming messages
-      if (!value.messages || !value.contacts) continue
-
-      const phoneNumberId = value.metadata.phone_number_id
+      // Owner = the single config for this phone_number_id (T1b).
+      // Statuses used to be applied unscoped by message_id alone, so
+      // a delivery for tenant A's number could mutate tenant B's
+      // message/recipient rows. Resolve first, scope everything.
+      const phoneNumberId = value.metadata?.phone_number_id
+      if (!phoneNumberId) continue
 
       // Find user's config by phone_number_id. `.single()` returns
       // PGRST116 for both 0 rows AND ≥2 rows — distinguish them so
@@ -265,6 +262,15 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
       }
 
       const config = configRows[0]
+      const ownerId = resolveWebhookOwner(configRows)
+      if (!ownerId) continue
+
+      if (value.statuses) {
+        for (const status of value.statuses) {
+          await handleStatusUpdate(status, ownerId)
+        }
+      }
+      if (!value.messages || !value.contacts) continue
 
       for (let i = 0; i < value.messages.length; i++) {
         const message = value.messages[i]
@@ -318,21 +324,30 @@ function isValidStatusTransition(current: string, incoming: string): boolean {
   return ii > ci
 }
 
-async function handleStatusUpdate(status: {
-  id: string
-  status: string
-  timestamp: string
-  recipient_id: string
-}) {
-  // 1) Mirror onto messages (legacy behavior) — Meta's status values
-  //    already match the CHECK constraint on messages.status.
-  const { error: msgErr } = await supabaseAdmin()
+async function handleStatusUpdate(
+  status: {
+    id: string
+    status: string
+    timestamp: string
+    recipient_id: string
+  },
+  ownerId: string
+) {
+  // 1) Mirror onto messages — scoped to conversations owned by the
+  //    config that received this delivery (T1b).
+  const { data: ownedMessages, error: msgFetchErr } = await supabaseAdmin()
     .from('messages')
-    .update({ status: status.status })
+    .select('id, conversations!inner(user_id)')
     .eq('message_id', status.id)
-
-  if (msgErr) {
-    console.error('Error updating message status:', msgErr)
+    .eq('conversations.user_id', ownerId)
+  if (msgFetchErr) {
+    console.error('Error fetching message for status:', msgFetchErr)
+  } else if (ownedMessages && ownedMessages.length > 0) {
+    const { error: msgErr } = await supabaseAdmin()
+      .from('messages')
+      .update({ status: status.status })
+      .in('id', ownedMessages.map((m: { id: string }) => m.id))
+    if (msgErr) console.error('Error updating message status:', msgErr)
   }
 
   // 2) Mirror onto broadcast_recipients via whatsapp_message_id
@@ -343,8 +358,9 @@ async function handleStatusUpdate(status: {
 
   const { data: recipient, error: recFetchErr } = await supabaseAdmin()
     .from('broadcast_recipients')
-    .select('id, status')
+    .select('id, status, broadcasts!inner(user_id)')
     .eq('whatsapp_message_id', status.id)
+    .eq('broadcasts.user_id', ownerId)
     .maybeSingle()
 
   if (recFetchErr) {
@@ -610,6 +626,7 @@ async function processMessage(
       archived_at: null,
     })
     .eq('id', conversation.id)
+    .eq('user_id', userId)
 
   if (convError) {
     console.error('Error updating conversation:', convError)
@@ -636,6 +653,7 @@ async function processMessage(
     .from('contacts')
     .update({ conversation_window_until: windowUntil })
     .eq('id', contactRecord.id)
+    .eq('user_id', userId)
   if (windowErr) {
     console.error('[webhook] failed to update conversation_window_until:', windowErr.message)
   }
@@ -946,6 +964,7 @@ async function findOrCreateContact(
       .from('contacts')
       .select('*')
       .eq('id', matchId)
+      .eq('user_id', userId)
       .single()
     if (existingContact) {
       // Update name if it changed
@@ -954,6 +973,7 @@ async function findOrCreateContact(
           .from('contacts')
           .update({ name, updated_at: new Date().toISOString() })
           .eq('id', existingContact.id)
+          .eq('user_id', userId)
       }
       return { contact: existingContact as ContactRow, wasCreated: false }
     }

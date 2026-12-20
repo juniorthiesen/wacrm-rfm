@@ -187,6 +187,15 @@ export async function resumePendingExecution(pending: {
     return
   }
 
+  if (
+    (automation as Automation).user_id !== pending.user_id ||
+    !(await contactOwnedBy(pending.contact_id, pending.user_id))
+  ) {
+    console.error('[automations] resume: owner/contact mismatch; dropped')
+    await markPending(pending.id, 'failed')
+    return
+  }
+
   try {
     const parked = await executeStepsFrom({
       automation: automation as Automation,
@@ -212,8 +221,47 @@ export async function resumePendingExecution(pending: {
 // Internal execution
 // ------------------------------------------------------------
 
+/**
+ * T1b: the contact a run acts on must belong to the automation's
+ * owner. contactId can be caller-supplied (/api/automations/engine),
+ * and steps write via service role — without this, a foreign contact
+ * UUID meant cross-user writes (tags, fields, deals, messages).
+ */
+async function contactOwnedBy(
+  contactId: string | null | undefined,
+  userId: string,
+): Promise<boolean> {
+  if (!contactId) return true
+  const { data } = await supabaseAdmin()
+    .from('contacts')
+    .select('id')
+    .eq('id', contactId)
+    .eq('user_id', userId)
+    .maybeSingle()
+  return !!data
+}
+
+async function assertTagOwned(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  db: any,
+  tagId: string,
+  userId: string,
+): Promise<void> {
+  const { data } = await db
+    .from('tags')
+    .select('id')
+    .eq('id', tagId)
+    .eq('user_id', userId)
+    .maybeSingle()
+  if (!data) throw new Error('tag not owned by automation user')
+}
+
 async function executeAutomation(automation: Automation, input: DispatchInput) {
   const db = supabaseAdmin()
+  if (!(await contactOwnedBy(input.contactId, automation.user_id))) {
+    console.error('[automations] contact not owned by automation user; run dropped')
+    return
+  }
 
   const { data: log, error: logErr } = await db
     .from('automation_logs')
@@ -493,6 +541,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
     case 'add_tag': {
       const cfg = step.step_config as TagStepConfig
       if (!args.contactId || !cfg.tag_id) throw new Error('add_tag needs contact + tag_id')
+      await assertTagOwned(db, cfg.tag_id, args.automation.user_id)
       await db
         .from('contact_tags')
         .upsert(
@@ -505,6 +554,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
     case 'remove_tag': {
       const cfg = step.step_config as TagStepConfig
       if (!args.contactId || !cfg.tag_id) throw new Error('remove_tag needs contact + tag_id')
+      await assertTagOwned(db, cfg.tag_id, args.automation.user_id)
       await db
         .from('contact_tags')
         .delete()
@@ -545,12 +595,21 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         .from('contacts')
         .update({ [cfg.field]: cfg.value, updated_at: new Date().toISOString() })
         .eq('id', args.contactId)
+        .eq('user_id', args.automation.user_id)
       return `${cfg.field} updated`
     }
 
     case 'create_deal': {
       const cfg = step.step_config as CreateDealStepConfig
       if (!cfg.pipeline_id || !cfg.stage_id) throw new Error('create_deal needs pipeline + stage')
+      const { data: stage } = await db
+        .from('pipeline_stages')
+        .select('id, pipelines!inner(user_id)')
+        .eq('id', cfg.stage_id)
+        .eq('pipeline_id', cfg.pipeline_id)
+        .eq('pipelines.user_id', args.automation.user_id)
+        .maybeSingle()
+      if (!stage) throw new Error('pipeline/stage not owned by automation user')
       await db.from('deals').insert({
         user_id: args.automation.user_id,
         pipeline_id: cfg.pipeline_id,
@@ -759,7 +818,19 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
  */
 async function findConversationId(args: ExecuteArgs): Promise<string | null> {
   const fromCtx = args.context.conversation_id
-  if (fromCtx) return fromCtx
+  if (fromCtx) {
+    // Caller-supplied conversation id: only trust it if it belongs
+    // to this owner (and contact, when known) — otherwise a forged
+    // context lands a bot message in another user's inbox (T1b).
+    let q = supabaseAdmin()
+      .from('conversations')
+      .select('id')
+      .eq('id', fromCtx)
+      .eq('user_id', args.automation.user_id)
+    if (args.contactId) q = q.eq('contact_id', args.contactId)
+    const { data } = await q.maybeSingle()
+    if (data) return fromCtx
+  }
   if (!args.contactId) return null
   const { data, error } = await supabaseAdmin()
     .from('conversations')
@@ -810,10 +881,15 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
     }
     case 'contact_field': {
       if (!args.contactId || !cfg.operand) return false
+      const allowed = new Set([
+        'name', 'email', 'company', 'phone', 'opted_out', 'birthday',
+      ])
+      if (!allowed.has(cfg.operand)) return false
       const { data } = await db
         .from('contacts')
         .select(cfg.operand)
         .eq('id', args.contactId)
+        .eq('user_id', args.automation.user_id)
         .maybeSingle()
       const v = (data as Record<string, unknown> | null)?.[cfg.operand]
       return v != null && String(v) === String(cfg.value ?? '')
