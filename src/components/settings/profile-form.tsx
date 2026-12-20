@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
 import { useTranslation } from '@/hooks/use-translation';
 import { mapAuthError } from '@/lib/auth-errors';
+import { mediaProxyUrl } from '@/lib/storage/media-ref';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -137,10 +138,9 @@ export function ProfileForm() {
         if (uploadError) {
           throw new Error(`Upload failed: ${uploadError.message}`);
         }
-        const {
-          data: { publicUrl },
-        } = supabase.storage.from('avatars').getPublicUrl(path);
-        nextAvatarUrl = publicUrl;
+        // Buckets are private (migration 056): store the authorized
+        // route URL, never a public Storage URL.
+        nextAvatarUrl = mediaProxyUrl('avatars', path);
       } else if (removeAvatar) {
         nextAvatarUrl = null;
       }
