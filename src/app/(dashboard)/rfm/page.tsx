@@ -17,6 +17,14 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/hooks/use-translation";
 import { SegmentExplorer } from "@/components/rfm/segment-explorer";
+import {
+  formatCompact,
+  formatCurrencyBRL,
+  formatDaysAgo,
+  formatNumber,
+  formatPercent,
+  formatPhoneBR,
+} from "@/lib/format";
 
 // RFM cockpit. Reads the aggregate from /api/rfm/insights once on mount
 // and renders 4 metric cards + donut + revenue bars + R×F heatmap +
@@ -82,24 +90,6 @@ interface Insights {
   heatmap: HeatmapCell[];
   top_champions: TopContact[];
   top_at_risk: TopContact[];
-}
-
-function formatCurrency(v: number, locale: string): string {
-  try {
-    return new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency: "BRL",
-      maximumFractionDigits: 0,
-    }).format(v);
-  } catch {
-    return `R$ ${v.toFixed(0)}`;
-  }
-}
-
-function compactNumber(v: number): string {
-  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
-  if (v >= 1_000) return `${(v / 1_000).toFixed(1)}k`;
-  return String(Math.round(v));
 }
 
 export default function RfmPage() {
@@ -195,24 +185,24 @@ export default function RfmPage() {
         <MetricCard
           icon={Users}
           label={t("rfm.metrics.customers")}
-          value={compactNumber(data.total_customers)}
+          value={formatCompact(data.total_customers, { locale })}
         />
         <MetricCard
           icon={DollarSign}
           label={t("rfm.metrics.totalRevenue")}
-          value={formatCurrency(data.total_revenue, locale)}
+          value={formatCurrencyBRL(data.total_revenue, { locale, cents: false })}
         />
         <MetricCard
           icon={ShoppingCart}
           label={t("rfm.metrics.avgTicket")}
-          value={formatCurrency(data.avg_ticket, locale)}
+          value={formatCurrencyBRL(data.avg_ticket, { locale, cents: false })}
         />
         <MetricCard
           icon={Clock}
           label={t("rfm.metrics.avgRecency")}
           value={
             data.avg_recency_days != null
-              ? `${data.avg_recency_days}d`
+              ? formatDaysAgo(data.avg_recency_days, { locale })
               : "—"
           }
         />
@@ -253,7 +243,7 @@ export default function RfmPage() {
             {t("rfm.distributionDesc")}
           </p>
           <div className="mt-4">
-            <SegmentDonut segments={data.segments} t={t} />
+            <SegmentDonut segments={data.segments} t={t} locale={locale} />
           </div>
         </section>
 
@@ -274,8 +264,8 @@ export default function RfmPage() {
                       {t(`inbox.commerce.segments.${s.key}`)}
                     </span>
                     <span className="tabular-nums text-slate-400">
-                      {formatCurrency(s.revenue, locale)} ·{" "}
-                      {s.revenue_pct.toFixed(1)}%
+                      {formatCurrencyBRL(s.revenue, { locale, cents: false })} ·{" "}
+                      {formatPercent(s.revenue_pct, { locale })}
                     </span>
                   </div>
                   <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-800">
@@ -309,7 +299,7 @@ export default function RfmPage() {
           {t("rfm.heatmapDesc")}
         </p>
         <div className="mt-4">
-          <RFMHeatmap cells={data.heatmap} t={t} />
+          <RFMHeatmap cells={data.heatmap} t={t} locale={locale} />
         </div>
       </section>
 
@@ -371,9 +361,11 @@ function MetricCard({
 function SegmentDonut({
   segments,
   t,
+  locale,
 }: {
   segments: SegmentRow[];
   t: (key: string) => string;
+  locale: string;
 }) {
   const size = 220;
   const r = 88;
@@ -435,7 +427,7 @@ function SegmentDonut({
           textAnchor="middle"
           className="fill-white text-[18px] font-semibold tabular-nums"
         >
-          {compactNumber(total)}
+          {formatCompact(total, { locale })}
         </text>
       </svg>
       <ul className="grid w-full flex-1 grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
@@ -448,7 +440,7 @@ function SegmentDonut({
             <span className="flex-1 truncate text-slate-300">
               {t(`inbox.commerce.segments.${s.key}`)}
             </span>
-            <span className="tabular-nums text-slate-500">{s.count}</span>
+            <span className="tabular-nums text-slate-500">{formatNumber(s.count, { locale })}</span>
           </li>
         ))}
       </ul>
@@ -473,17 +465,18 @@ function arcPath(
 
 // ---------------------------------------------------------------------
 // R×F Heatmap — 5x5 grid. Background opacity scales with the cell's
-// share of total customers. Reading: top-left (low recency, low freq)
-// = "no compraram há muito e raramente"; bottom-right (high R, high F)
-// = champions.
+// share of total customers. Rows run R5 (top) → R1 (bottom), columns
+// F1 → F5, so champions (high R, high F) sit in the top-right.
 // ---------------------------------------------------------------------
 
 function RFMHeatmap({
   cells,
   t,
+  locale,
 }: {
   cells: HeatmapCell[];
   t: (key: string) => string;
+  locale: string;
 }) {
   const maxCount = Math.max(1, ...cells.map((c) => c.count));
 
@@ -521,10 +514,10 @@ function RFMHeatmap({
                   style={{
                     background: `rgba(99, 102, 241, ${opacity})`,
                   }}
-                  title={`R${r}·F${f} · ${cell.count} ${t("rfm.metrics.customers").toLowerCase()}`}
+                  title={`R${r}·F${f} · ${formatNumber(cell.count, { locale })} ${t("rfm.metrics.customers").toLowerCase()}`}
                 >
                   <span className="text-sm font-semibold text-white tabular-nums">
-                    {cell.count}
+                    {formatNumber(cell.count, { locale })}
                   </span>
                 </div>
               );
@@ -581,15 +574,17 @@ function TopList({
               >
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-white">
-                    {c.name ?? c.phone ?? c.email ?? "—"}
+                    {c.name ?? (formatPhoneBR(c.phone) || null) ?? c.email ?? "—"}
                   </p>
                   <p className="text-xs text-slate-500">
-                    {c.frequency_count ?? 0}× ·{" "}
-                    {c.recency_days != null ? `${c.recency_days}d` : "—"}
+                    {formatNumber(c.frequency_count ?? 0, { locale })}× ·{" "}
+                    {c.recency_days != null
+                      ? formatDaysAgo(c.recency_days, { locale })
+                      : "—"}
                   </p>
                 </div>
                 <span className="shrink-0 text-sm font-semibold tabular-nums text-slate-300">
-                  {formatCurrency(c.monetary_value, locale)}
+                  {formatCurrencyBRL(c.monetary_value, { locale, cents: false })}
                 </span>
               </Link>
             </li>
@@ -621,9 +616,15 @@ function buildAutoInsights(
     out.push({
       severity: "good",
       text: t("rfm.insight.paretoChampions")
-        .replace("{count}", String(champion.count))
-        .replace("{custPct}", champion.customers_pct.toFixed(1))
-        .replace("{revPct}", champion.revenue_pct.toFixed(1)),
+        .replace("{count}", formatNumber(champion.count, { locale }))
+        .replace(
+          "{custPct}",
+          formatNumber(champion.customers_pct, { locale, fractionDigits: 1 }),
+        )
+        .replace(
+          "{revPct}",
+          formatNumber(champion.revenue_pct, { locale, fractionDigits: 1 }),
+        ),
     });
   }
 
@@ -631,8 +632,11 @@ function buildAutoInsights(
     out.push({
       severity: "warn",
       text: t("rfm.insight.atRisk")
-        .replace("{count}", String(inRisk.count))
-        .replace("{revenue}", formatCurrency(inRisk.revenue, locale)),
+        .replace("{count}", formatNumber(inRisk.count, { locale }))
+        .replace(
+          "{revenue}",
+          formatCurrencyBRL(inRisk.revenue, { locale, cents: false }),
+        ),
     });
   }
 
@@ -641,7 +645,7 @@ function buildAutoInsights(
       severity: "warn",
       text: t("rfm.insight.manyLost").replace(
         "{pct}",
-        lost.customers_pct.toFixed(0),
+        formatNumber(lost.customers_pct, { locale, fractionDigits: 0 }),
       ),
     });
   }
@@ -651,20 +655,24 @@ function buildAutoInsights(
       severity: "info",
       text: t("rfm.insight.winback").replace(
         "{count}",
-        String(hibernating.count),
+        formatNumber(hibernating.count, { locale }),
       ),
     });
   }
 
   if (champion && champion.avg_ticket > data.avg_ticket * 2) {
-    const multiple = (champion.avg_ticket / Math.max(data.avg_ticket, 1)).toFixed(
-      1,
+    const multiple = formatNumber(
+      champion.avg_ticket / Math.max(data.avg_ticket, 1),
+      { locale, fractionDigits: 1 },
     );
     out.push({
       severity: "good",
       text: t("rfm.insight.championTicket")
         .replace("{multiple}", multiple)
-        .replace("{ticket}", formatCurrency(champion.avg_ticket, locale)),
+        .replace(
+          "{ticket}",
+          formatCurrencyBRL(champion.avg_ticket, { locale, cents: false }),
+        ),
     });
   }
 

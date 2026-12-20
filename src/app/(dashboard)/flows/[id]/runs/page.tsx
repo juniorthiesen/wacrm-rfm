@@ -19,6 +19,7 @@ import { format, formatDistanceToNow } from "date-fns";
 
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { formatPhoneBR } from "@/lib/format";
 
 /**
  * Run history viewer.
@@ -222,7 +223,9 @@ function RunCard({
   const meta = STATUS_META[run.status];
   const StatusIcon = meta.icon;
   const contactLabel =
-    run.contact?.name?.trim() || run.contact?.phone || "Contato desconhecido";
+    run.contact?.name?.trim() ||
+    formatPhoneBR(run.contact?.phone) ||
+    "Contato desconhecido";
   const duration = run.ended_at
     ? formatDistanceToNow(new Date(run.ended_at), {
         addSuffix: false,

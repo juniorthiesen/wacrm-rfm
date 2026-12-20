@@ -27,7 +27,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { GitBranch, Plus, ChevronDown, Settings, Search, X } from "lucide-react";
 import { dealMatchesSearch } from "@/lib/pipelines/deal-search";
-import { translateStageName } from "@/lib/i18n/translations";
+import {
+  translatePipelineName,
+  translateStageName,
+} from "@/lib/i18n/translations";
 import { toast } from "sonner";
 
 // Etapas padrão em PT-BR (V8) — funis já criados mantêm os nomes
@@ -354,7 +357,9 @@ export default function PipelinesPage() {
             >
               <GitBranch className="h-4 w-4 text-primary" />
               <span className="font-semibold">
-                {selectedPipeline?.name ?? t("pipelines.pipelineName")}
+                {selectedPipeline
+                  ? translatePipelineName(selectedPipeline.name, t)
+                  : t("pipelines.pipelineName")}
               </span>
               <ChevronDown className="h-4 w-4 text-slate-400" />
             </DropdownMenuTrigger>
@@ -378,7 +383,7 @@ export default function PipelinesPage() {
                   }
                 >
                   <GitBranch className="mr-2 h-3.5 w-3.5" />
-                  {p.name}
+                  {translatePipelineName(p.name, t)}
                 </DropdownMenuItem>
               ))}
               <DropdownMenuSeparator className="bg-slate-700" />
