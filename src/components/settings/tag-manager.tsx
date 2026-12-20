@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { dedupedTagList } from '@/lib/tags/dedupe';
 import { toast } from 'sonner';
 import { Plus, X, Loader2 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
@@ -68,7 +69,7 @@ export function TagManager() {
         .order('created_at', { ascending: true });
 
       if (error) throw error;
-      setTags(data || []);
+      setTags(dedupedTagList(data || []));
     } catch (err) {
       console.error('Failed to fetch tags:', err);
       toast.error(t('settings.tags.errorLoad'));
@@ -80,6 +81,11 @@ export function TagManager() {
   async function handleCreate() {
     if (!newTagName.trim()) {
       toast.error(t('settings.tags.errorRequired'));
+      return;
+    }
+
+    if (tags.some((tag) => tag.name === newTagName.trim())) {
+      toast.error(t('settings.tags.errorDuplicate'));
       return;
     }
 
@@ -107,7 +113,13 @@ export function TagManager() {
       if (user) await fetchTags(user.id);
     } catch (err) {
       console.error('Create error:', err);
-      toast.error(t('settings.tags.errorCreate'));
+      // 23505 = unique violation on tags(user_id, name) (migration 058)
+      const code = (err as { code?: string } | null)?.code;
+      toast.error(
+        code === '23505'
+          ? t('settings.tags.errorDuplicate')
+          : t('settings.tags.errorCreate'),
+      );
     } finally {
       setSaving(false);
     }

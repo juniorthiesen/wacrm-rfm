@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import { dedupedTagList } from '@/lib/tags/dedupe';
 import { createClient } from '@/lib/supabase/client';
 import { CustomField, Tag } from '@/types';
 import { Button } from '@/components/ui/button';
@@ -95,8 +96,8 @@ export function Step2SelectAudience({
       setLoadingTags(true);
       try {
         const supabase = createClient();
-        const { data } = await supabase.from('tags').select('*').order('name');
-        setTags(data ?? []);
+        const { data } = await supabase.from('tags').select('*').order('created_at', { ascending: true });
+        setTags(dedupedTagList(data ?? []).sort((a, b) => a.name.localeCompare(b.name)));
       } finally {
         setLoadingTags(false);
       }
