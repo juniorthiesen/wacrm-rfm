@@ -1,8 +1,11 @@
 import { createClient } from '@supabase/supabase-js'
 import {
   decrypt,
+  decryptStoredSecret,
   encrypt,
+  encryptStoredSecret,
   isLegacyFormat,
+  isStoredSecretCurrent,
 } from '../src/lib/whatsapp/encryption.ts'
 import {
   formatRotationSummary,
@@ -41,8 +44,15 @@ async function main(): Promise<number> {
 
   const results = await rotateAllTables({
     db,
-    isStale: isLegacyFormat,
-    reencrypt: (value) => encrypt(decrypt(value)),
+    // storedSecret tables (Meta Ads, Woo) may still hold legacy
+    // plaintext: stale unless `enc1:`-wrapped on the current key,
+    // so --apply also migrates plaintext to ciphertext.
+    isStale: (value, table) =>
+      table.storedSecret ? !isStoredSecretCurrent(value) : isLegacyFormat(value),
+    reencrypt: (value, table) =>
+      table.storedSecret
+        ? encryptStoredSecret(decryptStoredSecret(value))
+        : encrypt(decrypt(value)),
     options: parsed.options,
   })
 

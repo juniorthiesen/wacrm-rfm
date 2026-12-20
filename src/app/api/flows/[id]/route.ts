@@ -40,6 +40,7 @@ async function requireOwnership(
     .from('flows')
     .select('id')
     .eq('id', flowId)
+    .eq('user_id', user.id)
     .maybeSingle()
   if (!flow) {
     return { ok: false, status: 404, body: { error: 'Not found' } }
@@ -128,6 +129,7 @@ export async function PUT(
     .from('flows')
     .update(flowPatch)
     .eq('id', id)
+    .eq('user_id', guard.userId)
   if (updErr) {
     return NextResponse.json({ error: updErr.message }, { status: 500 })
   }
@@ -162,7 +164,7 @@ export async function PUT(
   // Re-fetch and return the new state — the editor uses the response
   // to reconcile its local form state.
   const [{ data: flow }, { data: nodes }] = await Promise.all([
-    admin.from('flows').select('*').eq('id', id).maybeSingle(),
+    admin.from('flows').select('*').eq('id', id).eq('user_id', guard.userId).maybeSingle(),
     admin
       .from('flow_nodes')
       .select('*')
@@ -185,7 +187,7 @@ export async function DELETE(
   // mechanism in v1, but that's intentional: deleting a flow is a
   // deliberate destructive action and the partial unique index will
   // free up the contact for new triggers immediately.
-  const { error } = await supabaseAdmin().from('flows').delete().eq('id', id)
+  const { error } = await supabaseAdmin().from('flows').delete().eq('id', id).eq('user_id', guard.userId)
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 })
   }

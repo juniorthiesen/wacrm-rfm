@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseAdmin } from "@/lib/automations/admin-client";
+import { extensionOwner } from "@/lib/extension-auth";
+import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from "@/lib/rate-limit";
 import { buildOrderAdminUrl } from "@/lib/commerce/order-urls";
 import type { CommercePlatform, NormalizedLineItem } from "@/lib/commerce/types";
 
@@ -16,15 +18,12 @@ interface OrderRow {
 }
 
 export async function GET(request: NextRequest) {
-  const apiKey = request.headers.get("x-api-key") || request.nextUrl.searchParams.get("api_key");
-  const expectedKey = process.env.EXTENSION_API_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (!apiKey || (expectedKey && apiKey !== expectedKey)) {
-    return NextResponse.json(
-      { error: "Unauthorized: Invalid or missing x-api-key" },
-      { status: 401 }
-    );
+  const ownerId = extensionOwner(request);
+  if (!ownerId) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const limit = checkRateLimit(`extension:${ownerId}`, RATE_LIMITS.whatsappAdmin);
+  if (!limit.success) return rateLimitResponse(limit);
 
   if (request.nextUrl.searchParams.get("test") === "true") {
     return NextResponse.json({
@@ -58,8 +57,10 @@ export async function GET(request: NextRequest) {
   const { data: contacts, error: contactError } = await supabase
     .from("contacts")
     .select("id, name, phone, email, avatar_url, user_id")
-    .filter("phone", "not.is", null)
-    .order("created_at", { ascending: false });
+    .eq("user_id", ownerId)
+    .ilike("phone", `%${last8}%`)
+    .order("created_at", { ascending: false })
+    .limit(50);
 
   if (contactError) {
     return NextResponse.json({ error: contactError.message }, { status: 500 });
@@ -76,6 +77,7 @@ export async function GET(request: NextRequest) {
   let ordersQuery = supabase
     .from("orders")
     .select("id, external_order_id, order_number, platform, status, total_amount, currency, ordered_at, line_items, user_id")
+    .eq("user_id", ownerId)
     .order("ordered_at", { ascending: false })
     .limit(20);
 
@@ -99,6 +101,7 @@ export async function GET(request: NextRequest) {
       .from("contact_rfm_metrics")
       .select("segment, recency_days, frequency_count, monetary_value, rfm_score")
       .eq("contact_id", contactId)
+      .eq("user_id", ownerId)
       .maybeSingle();
     rfm = rfmData || null;
   }
@@ -110,7 +113,7 @@ export async function GET(request: NextRequest) {
       .from("integration_configs")
       .select("platform, store_url")
       .eq("user_id", activeUserId);
-    configs = (configsData || []) as any;
+    configs = (configsData || []) as Array<{ platform: CommercePlatform; store_url: string | null }>;
   }
 
   const storeUrlByPlatform = new Map<CommercePlatform, string | null>(

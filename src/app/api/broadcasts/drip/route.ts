@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { cronAuth } from '@/lib/cron-auth'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { sendTemplateMessage, uploadMedia } from '@/lib/whatsapp/meta-api'
@@ -120,14 +121,11 @@ function renderTemplateBody(
 }
 
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET ?? process.env.AUTOMATION_CRON_SECRET
-  if (!secret) {
+  const auth = cronAuth(request)
+  if (auth === 'unconfigured') {
     return NextResponse.json({ error: 'cron not configured' }, { status: 503 })
   }
-  const authed =
-    request.headers.get('authorization') === `Bearer ${secret}` ||
-    request.headers.get('x-cron-secret') === secret
-  if (!authed) {
+  if (auth !== 'ok') {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
@@ -261,6 +259,7 @@ export async function GET(request: Request) {
     const { data: contacts } = await admin
       .from('contacts')
       .select('id, phone, name, opted_out')
+      .eq('user_id', c.user_id)
       .in('id', (pending as ContactRef[]).map((p) => p.contact_id))
     const byId = new Map<string, ContactRow>(
       ((contacts ?? []) as ContactRow[]).map((ct) => [ct.id, ct]),
@@ -412,6 +411,7 @@ export async function GET(request: Request) {
               updated_at: new Date().toISOString(),
             })
             .eq('id', conversationId)
+            .eq('user_id', c.user_id)
         } catch (err) {
           console.error('[broadcast-drip] inbox mirror failed:', err)
         }

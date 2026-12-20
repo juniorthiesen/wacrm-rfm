@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { cronAuth } from '@/lib/cron-auth'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
 import { resumePendingExecution } from '@/lib/automations/engine'
 import type { AutomationContext } from '@/lib/automations/engine'
@@ -22,15 +23,11 @@ const BATCH = 50
 const TIME_BUDGET_MS = 48_000
 
 export async function GET(request: Request) {
-  // Vercel Cron sends `Authorization: Bearer <CRON_SECRET>`; external pingers
-  // use `x-cron-secret`. Either must match (same scheme as birthday/recency crons).
-  const expected = process.env.CRON_SECRET ?? process.env.AUTOMATION_CRON_SECRET
-  if (!expected) {
+  const auth = cronAuth(request)
+  if (auth === 'unconfigured') {
     return NextResponse.json({ error: 'cron not configured' }, { status: 503 })
   }
-  const supplied = request.headers.get('x-cron-secret')
-  const bearer = request.headers.get('authorization')
-  if (supplied !== expected && bearer !== `Bearer ${expected}`) {
+  if (auth !== 'ok') {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 

@@ -1,15 +1,19 @@
 # Rotating the encryption key
 
 Stored secrets — WhatsApp access/verify tokens
-(`whatsapp_config`), AI provider keys (`ai_provider_keys`) and email
-provider keys/secrets (`email_config`) — are encrypted with
-AES-256-GCM. Nothing changes for existing deployments: a single
-`ENCRYPTION_KEY` keeps working exactly as before. This page is for
-when you want to replace that key, e.g. after it may have leaked.
+(`whatsapp_config`), AI provider keys (`ai_provider_keys`), email
+provider keys/secrets (`email_config`), the Meta Ads token
+(`meta_ads_config.access_token`) and WooCommerce credentials +
+webhook secret (`integration_configs.credentials` /
+`webhook_secret`) — are encrypted with AES-256-GCM. Nothing changes
+for existing deployments: a single `ENCRYPTION_KEY` keeps working
+exactly as before. This page is for when you want to replace that
+key, e.g. after it may have leaked.
 
-> Not covered: `meta_ads_config.access_token` and WooCommerce
-> credentials are currently stored unencrypted in this fork. Rotating
-> the encryption key does not protect them.
+Meta Ads / Woo values carry an `enc1:` wrapper. Rows written before
+T1b may still hold legacy plaintext: reads accept it, any settings
+save re-encrypts it, and the reencrypt script migrates it too
+(dry-run reports it as "would rotate").
 
 ## How keys are chosen
 
@@ -64,8 +68,9 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    npm run secrets:reencrypt -- --apply # actually rotate
    ```
 
-   It walks `whatsapp_config`, `ai_provider_keys` and
-   `email_config` in batches (`--batch-size=200` by default, up to
+   It walks `whatsapp_config`, `ai_provider_keys`, `email_config`,
+   `meta_ads_config` and `integration_configs` (including the
+   secret fields inside the `credentials` JSONB) in batches (`--batch-size=200` by default, up to
    1000) and prints counts per table: scanned, already current,
    rotated, failed, and conflicts (a value that changed while the
    script ran; the newer value is kept, so run it again). Writes are
@@ -74,8 +79,9 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    column, and the script exits with code 1; that row cannot be
    decrypted with any configured key and needs to be saved again in
    the dashboard. Re-running is idempotent.
-3. **Verify.** Send a WhatsApp test message, run an AI agent reply
-   and an email test send. Confirm a fresh dry-run reports
+3. **Verify.** Send a WhatsApp test message, run an AI agent reply,
+   an email test send, a Meta Ads sync/test and a WooCommerce
+   connection test. Confirm a fresh dry-run reports
    `would rotate 0` and `failed 0` everywhere.
 4. **Retire the old key.** Only then remove `ENCRYPTION_KEY` (and
    any `1:` entry) so only `ENCRYPTION_KEYS=2:<new key>` remains,

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { decryptWebhookSecret } from "@/lib/commerce/credentials";
 import crypto from "crypto";
 import { createClient } from "@supabase/supabase-js";
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from "@/lib/rate-limit";
@@ -60,7 +61,7 @@ export async function POST(request: Request) {
     if (configError || !config) return NextResponse.json({ error: "Configuration not found" }, { status: 404 });
     if (config.status !== "active") return NextResponse.json({ error: "Integration inactive" }, { status: 400 });
     if (!config.webhook_secret) return NextResponse.json({ error: "Webhook secret not configured" }, { status: 401 });
-    if (!secretsMatch(token, config.webhook_secret)) {
+    if (!secretsMatch(token, decryptWebhookSecret(config.webhook_secret) ?? "")) {
       console.warn("[woocommerce-carts] token mismatch");
       return NextResponse.json({ error: "Invalid token" }, { status: 401 });
     }

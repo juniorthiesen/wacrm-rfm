@@ -47,6 +47,7 @@ export async function POST(
     .from('flows')
     .select('id')
     .eq('id', id)
+    .eq('user_id', user.id)
     .maybeSingle()
   if (!existing) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -61,6 +62,7 @@ export async function POST(
         .from('flows')
         .select('name, trigger_type, trigger_config, entry_node_id')
         .eq('id', id)
+        .eq('user_id', user.id)
         .maybeSingle(),
       admin
         .from('flow_nodes')
@@ -99,6 +101,7 @@ export async function POST(
     .from('flows')
     .update({ status, updated_at: new Date().toISOString() })
     .eq('id', id)
+    .eq('user_id', user.id)
     .select()
     .maybeSingle()
   if (error) {

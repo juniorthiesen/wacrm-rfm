@@ -1,35 +1,32 @@
 import { NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/server"
 import crypto from "crypto"
+import {
+  credentialPresence,
+  decryptCredentials,
+  decryptWebhookSecret,
+  encryptCredentials,
+  encryptWebhookSecret,
+} from "@/lib/commerce/credentials"
 
 /**
  * CRUD for the user's WooCommerce integration row in `integration_configs`.
  *
  *   GET  /api/integrations/woocommerce/config
- *     Returns the current row (without leaking webhook_secret on the wire
- *     more than the auth'd user already has — RLS scopes by user_id).
+ *     Masked config: presence flags only, never a secret. The webhook
+ *     secret is revealed solely via POST .../config/reveal (explicit
+ *     operator action, rate-limited) because it must be pasted into WP.
  *
  *   PUT  /api/integrations/woocommerce/config
- *     Upserts the row. Body shape:
- *       {
- *         store_url: string,
- *         consumer_key?: string,
- *         consumer_secret?: string,
- *         webhook_secret?: string,    // omit to keep current
- *         regenerate_secret?: boolean, // true to mint a fresh one
- *         status: 'active' | 'inactive'
- *       }
+ *     Upserts the row. Body: { store_url, consumer_key?,
+ *     consumer_secret?, webhook_secret?, regenerate_secret?, status }.
+ *     Omitted/empty secret fields keep the stored value.
  *
  *   DELETE /api/integrations/woocommerce/config
- *     Removes the row entirely.
  *
- * Why not store credentials encrypted yet:
- *   The repo already has AES-256-GCM helpers for WhatsApp tokens
- *   (lib/whatsapp/encryption.ts). When this integration starts being
- *   used to talk to the WC REST API in earnest, swap to encrypted
- *   columns the same way `whatsapp_config.access_token` does. For now
- *   the credentials live in the JSONB column behind RLS, which mirrors
- *   how WaCRM has shipped other integrations to date.
+ * Secrets at rest (T1b): credentials JSONB fields and webhook_secret
+ * are written `enc1:`-wrapped ciphertext (versioned keyring); legacy
+ * plaintext rows still read, and any save re-encrypts them.
  */
 
 interface ConfigPutBody {
@@ -41,44 +38,54 @@ interface ConfigPutBody {
   status?: "active" | "inactive"
 }
 
-interface Credentials {
-  consumer_key?: string
-  consumer_secret?: string
+type ConfigRow = {
+  id: string
+  store_url: string
+  status: string
+  credentials: unknown
+  webhook_secret: string | null
+  updated_at?: string
 }
 
-export async function GET() {
+function publicConfig(row: ConfigRow | null) {
+  if (!row) return null
+  return {
+    id: row.id,
+    store_url: row.store_url,
+    status: row.status,
+    ...credentialPresence(row.credentials),
+    has_webhook_secret: !!row.webhook_secret,
+    updated_at: row.updated_at ?? null,
+  }
+}
+
+async function requireUser() {
   const supabase = await createClient()
   const {
     data: { user },
-    error: authError,
+    error,
   } = await supabase.auth.getUser()
-  if (authError || !user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  }
+  return { supabase, user: error ? null : user }
+}
+
+export async function GET() {
+  const { supabase, user } = await requireUser()
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
   const { data, error } = await supabase
     .from("integration_configs")
-    .select("*")
+    .select("id, store_url, status, credentials, webhook_secret, updated_at")
     .eq("user_id", user.id)
     .eq("platform", "woocommerce")
     .maybeSingle()
 
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 })
-  }
-
-  return NextResponse.json({ config: data ?? null })
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  return NextResponse.json({ config: publicConfig(data as ConfigRow | null) })
 }
 
 export async function PUT(request: Request) {
-  const supabase = await createClient()
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  }
+  const { supabase, user } = await requireUser()
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
   let body: ConfigPutBody
   try {
@@ -88,44 +95,32 @@ export async function PUT(request: Request) {
   }
 
   if (!body.store_url) {
-    return NextResponse.json(
-      { error: "store_url is required" },
-      { status: 400 },
-    )
+    return NextResponse.json({ error: "store_url is required" }, { status: 400 })
   }
-  // Strip trailing slashes so the eventual REST URL composer doesn't
-  // produce `https://shop.com//wp-json/...`.
   const storeUrl = body.store_url.replace(/\/+$/, "")
 
-  // Look up any current row so we can preserve unchanged credentials
-  // (a partial PUT shouldn't blow away the consumer_key/secret if the
-  // user only edited the status).
   const { data: existing } = await supabase
     .from("integration_configs")
-    .select("*")
+    .select("id, store_url, status, credentials, webhook_secret, updated_at")
     .eq("user_id", user.id)
     .eq("platform", "woocommerce")
     .maybeSingle()
 
-  const existingCreds = (existing?.credentials as Credentials | null) ?? {}
-  const credentials: Credentials = {
-    consumer_key: body.consumer_key ?? existingCreds.consumer_key,
-    consumer_secret: body.consumer_secret ?? existingCreds.consumer_secret,
-  }
+  const existingCreds = decryptCredentials(existing?.credentials)
+  const credentials = encryptCredentials({
+    consumer_key: body.consumer_key?.trim() || existingCreds.consumer_key,
+    consumer_secret:
+      body.consumer_secret?.trim() || existingCreds.consumer_secret,
+  })
 
-  const webhookSecret = body.regenerate_secret
+  const webhookSecretPlain = body.regenerate_secret
     ? crypto.randomBytes(32).toString("hex")
-    : body.webhook_secret ?? existing?.webhook_secret ?? null
+    : body.webhook_secret?.trim() ||
+      decryptWebhookSecret(existing?.webhook_secret ?? null)
 
   const status = body.status ?? existing?.status ?? "inactive"
 
-  // Defense in depth — the webhook route also rejects requests when
-  // webhook_secret is null, but blocking activation here surfaces the
-  // mistake at config-save time instead of at the first delivery
-  // (which would look like a working integration that silently never
-  // fires). Inactive rows are allowed without a secret so operators
-  // can stage credentials before flipping the toggle.
-  if (status === "active" && !webhookSecret) {
+  if (status === "active" && !webhookSecretPlain) {
     return NextResponse.json(
       {
         error:
@@ -141,32 +136,25 @@ export async function PUT(request: Request) {
     status,
     store_url: storeUrl,
     credentials,
-    webhook_secret: webhookSecret,
+    webhook_secret: webhookSecretPlain
+      ? encryptWebhookSecret(webhookSecretPlain)
+      : null,
     updated_at: new Date().toISOString(),
   }
 
   const { data, error } = await supabase
     .from("integration_configs")
     .upsert(row, { onConflict: "user_id,platform" })
-    .select()
+    .select("id, store_url, status, credentials, webhook_secret, updated_at")
     .single()
 
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 })
-  }
-
-  return NextResponse.json({ config: data })
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  return NextResponse.json({ config: publicConfig(data as ConfigRow) })
 }
 
 export async function DELETE() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  }
+  const { supabase, user } = await requireUser()
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
   const { error } = await supabase
     .from("integration_configs")
@@ -174,9 +162,6 @@ export async function DELETE() {
     .eq("user_id", user.id)
     .eq("platform", "woocommerce")
 
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 })
-  }
-
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   return NextResponse.json({ success: true })
 }
