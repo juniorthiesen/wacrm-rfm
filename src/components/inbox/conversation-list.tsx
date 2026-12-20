@@ -9,6 +9,7 @@ import { formatDistanceToNow } from "date-fns";
 import { ptBR, enUS } from "date-fns/locale";
 import { useTranslation } from "@/hooks/use-translation";
 import { useTotalUnread } from "@/hooks/use-total-unread";
+import { friendlyMessagePreview } from "@/lib/inbox/preview";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
@@ -314,7 +315,7 @@ export function ConversationList({
                     : "bg-slate-700 text-slate-300",
                 )}
               >
-                {statusCounts[opt.value]}
+                {loading ? "…" : statusCounts[opt.value]}
               </span>
             </button>
           ))}
@@ -542,7 +543,8 @@ function ConversationItem({
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-2">
           <p className="truncate text-xs text-slate-400">
-            {conversation.last_message_text || t("inbox.noMessages")}
+            {friendlyMessagePreview(conversation.last_message_text, locale) ||
+              t("inbox.noMessages")}
           </p>
           <div className="flex shrink-0 items-center gap-1.5">
             {isUnread && (

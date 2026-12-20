@@ -21,6 +21,7 @@ import {
 import { useTranslation } from "@/hooks/use-translation";
 import { format } from "date-fns";
 import { ptBR, enUS } from "date-fns/locale";
+import { formatNumber, formatPhoneBR } from "@/lib/format";
 
 // Color palette for RFM segments. Hex pairs match how `tags` are styled
 // elsewhere in the sidebar — a translucent background plus the color as
@@ -92,7 +93,7 @@ function formatMoney(value: number, currency: string, locale: string): string {
       maximumFractionDigits: 2,
     }).format(value);
   } catch {
-    return `${currency} ${value.toFixed(2)}`;
+    return `${currency} ${formatNumber(value, { locale, fractionDigits: 2 })}`;
   }
 }
 
@@ -170,7 +171,7 @@ export function CommerceSection({ contactId }: CommerceSectionProps) {
             <div className="grid grid-cols-3 gap-2 px-1">
               <Stat
                 label={t("inbox.commerce.orderCount")}
-                value={String(data.stats.order_count)}
+                value={formatNumber(data.stats.order_count, { locale })}
               />
               <Stat
                 label={t("inbox.commerce.totalSpent")}
@@ -184,7 +185,7 @@ export function CommerceSection({ contactId }: CommerceSectionProps) {
                 label={t("inbox.commerce.daysSinceLast")}
                 value={
                   data.stats.days_since_last != null
-                    ? `${data.stats.days_since_last}d`
+                    ? formatNumber(data.stats.days_since_last, { locale })
                     : "—"
                 }
               />
@@ -250,7 +251,7 @@ export function CommerceSection({ contactId }: CommerceSectionProps) {
                   >
                     <span className="truncate">{p.name}</span>
                     <span className="ml-2 shrink-0 text-slate-500">
-                      ×{p.quantity}
+                      ×{formatNumber(p.quantity, { locale })}
                     </span>
                   </li>
                 ))}
@@ -425,7 +426,7 @@ function LinkOrderDialog({ contactId, onLinked }: LinkOrderDialogProps) {
                           </div>
                           {(s.customer_phone || s.customer_email) && (
                             <p className="mt-0.5 truncate text-xs text-slate-600">
-                              {s.customer_phone}
+                              {formatPhoneBR(s.customer_phone)}
                               {s.customer_phone && s.customer_email && " · "}
                               {s.customer_email}
                             </p>
