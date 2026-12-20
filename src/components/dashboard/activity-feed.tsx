@@ -18,6 +18,7 @@ import { EmptyState } from './empty-state'
 import { Skeleton } from './skeleton'
 
 import { useTranslation } from '@/hooks/use-translation'
+import { formatNumber } from '@/lib/format'
 
 interface ActivityFeedProps {
   items: ActivityItem[] | null
@@ -126,8 +127,8 @@ export function ActivityFeed({ items, loading }: ActivityFeedProps) {
           <footer className="flex items-center justify-between border-t border-slate-800 px-5 py-3 text-xs">
             <span className="text-slate-500 tabular-nums">
               {t('dashboard.showingOf')
-                .replace('{count}', String(visible.length))
-                .replace('{total}', String(totalLoaded))}
+                .replace('{count}', formatNumber(visible.length, { locale }))
+                .replace('{total}', formatNumber(totalLoaded, { locale }))}
               {totalLoaded === 50 ? '+' : ''}
             </span>
             <div className="flex items-center gap-1">
@@ -182,7 +183,7 @@ function formatActivityItem(it: ActivityItem, t: (k: string) => string, locale: 
       if (it.meta.status === 'sent') {
         return t('dashboard.activity.broadcastSent')
           .replace('{name}', it.meta.name || '')
-          .replace('{count}', String(it.meta.count || 0))
+          .replace('{count}', formatNumber(it.meta.count || 0, { locale }))
       }
       const statusText = it.meta.status === 'draft'
         ? (locale.startsWith('pt') ? 'rascunho' : 'draft')
@@ -196,7 +197,7 @@ function formatActivityItem(it: ActivityItem, t: (k: string) => string, locale: 
       return t('dashboard.activity.broadcastStatus')
         .replace('{name}', it.meta.name || '')
         .replace('{status}', statusText)
-        .replace('{count}', String(it.meta.count || 0))
+        .replace('{count}', formatNumber(it.meta.count || 0, { locale }))
     case 'automation':
       if (it.meta.status === 'failed') {
         return t('dashboard.activity.automationFailed')
@@ -216,16 +217,16 @@ function relativeTime(iso: string, locale: string, t: (k: string) => string): st
   if (Number.isNaN(then)) return ''
   const diffSec = Math.round((Date.now() - then) / 1000)
   if (diffSec < 60) {
-    return t('dashboard.time.secondsAgo').replace('{count}', String(Math.max(1, diffSec)))
+    return t('dashboard.time.secondsAgo').replace('{count}', formatNumber(Math.max(1, diffSec), { locale }))
   }
   if (diffSec < 3600) {
-    return t('dashboard.time.minutesAgo').replace('{count}', String(Math.floor(diffSec / 60)))
+    return t('dashboard.time.minutesAgo').replace('{count}', formatNumber(Math.floor(diffSec / 60), { locale }))
   }
   if (diffSec < 86400) {
-    return t('dashboard.time.hoursAgo').replace('{count}', String(Math.floor(diffSec / 3600)))
+    return t('dashboard.time.hoursAgo').replace('{count}', formatNumber(Math.floor(diffSec / 3600), { locale }))
   }
   if (diffSec < 2_592_000) {
-    return t('dashboard.time.daysAgo').replace('{count}', String(Math.floor(diffSec / 86400)))
+    return t('dashboard.time.daysAgo').replace('{count}', formatNumber(Math.floor(diffSec / 86400), { locale }))
   }
   return new Date(iso).toLocaleDateString(locale)
 }

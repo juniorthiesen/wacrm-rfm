@@ -7,6 +7,8 @@
  * the label shown to the operator is derived from the counters too.
  */
 
+import { formatCurrencyBRL, formatNumber } from "../format";
+
 export interface BroadcastCounters {
   status: string;
   total_recipients: number;
@@ -68,7 +70,7 @@ export function deriveBroadcastStatus(
   if (failed > 0) {
     return {
       label: base,
-      note: `${failed.toLocaleString("pt-BR")} ${failed === 1 ? "falha" : "falhas"} de entrega.`,
+      note: `${formatNumber(failed)} ${failed === 1 ? "falha" : "falhas"} de entrega.`,
       warn: false,
     };
   }
@@ -94,8 +96,5 @@ export function estimateBroadcastCostBRL(
 }
 
 export function formatBRL(value: number): string {
-  return value.toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
+  return formatCurrencyBRL(value);
 }

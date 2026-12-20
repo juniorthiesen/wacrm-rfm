@@ -3,6 +3,7 @@
 import { useMemo } from 'react'
 import { useTranslation } from '@/hooks/use-translation'
 import type { LeadsTimelinePoint } from '@/lib/mensurar/types'
+import { formatNumber } from '@/lib/format'
 
 interface Props {
   data: LeadsTimelinePoint[]
@@ -110,7 +111,7 @@ export function LeadsTimelineChart({ data, loading }: Props) {
                 fill="#64748b"
                 fontSize={11}
               >
-                {tick}
+                {formatNumber(tick)}
               </text>
             </g>
           )
@@ -139,7 +140,7 @@ export function LeadsTimelineChart({ data, loading }: Props) {
                     fill={PALETTE[ci % PALETTE.length]}
                     rx={ci === campaigns.length - 1 ? 3 : 0}
                   >
-                    <title>{`${campaign}: ${count} leads (${formatDateShort(date)})`}</title>
+                    <title>{`${campaign}: ${formatNumber(count)} contatos captados (${formatDateShort(date)})`}</title>
                   </rect>
                 )
               })}

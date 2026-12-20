@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { ReplyQuote } from "./reply-quote";
 import { AiSuggestButton } from "./ai-suggest-button";
 import { useTranslation } from "@/hooks/use-translation";
+import { formatNumber } from "@/lib/format";
 import {
   clearDraftText,
   loadDraftText,
@@ -78,8 +79,9 @@ function loadQuickReplies(): string[] {
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024 * 1024)
+    return `${formatNumber(bytes / 1024, { fractionDigits: 1 })} KB`;
+  return `${formatNumber(bytes / (1024 * 1024), { fractionDigits: 1 })} MB`;
 }
 
 function mimeToWaMediaType(mime: string): WaMediaType {
@@ -514,7 +516,7 @@ export function MessageComposer({
 
         <Button
           size="sm"
-          className="h-11 w-11 shrink-0 bg-primary p-0 hover:bg-primary/90 disabled:opacity-40"
+          className="h-11 w-11 shrink-0 bg-primary p-0 hover:bg-primary/90 disabled:bg-slate-800 disabled:text-slate-500 disabled:opacity-100 disabled:hover:bg-slate-800"
           disabled={!canSend}
           onClick={handleSend}
           aria-label="Enviar mensagem"
@@ -542,7 +544,7 @@ export function MessageComposer({
           <button
             type="button"
             onClick={dismissHint}
-            aria-label="Ocultar dica do composer"
+            aria-label="Ocultar dica do campo de mensagem"
             className="flex h-9 w-9 items-center justify-center rounded-full text-slate-500 hover:bg-slate-800 hover:text-white"
           >
             <X className="h-3.5 w-3.5" />

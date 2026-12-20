@@ -14,6 +14,7 @@ import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/hooks/use-translation'
+import { formatPercent } from '@/lib/format'
 import type { KnowledgeMatch } from '@/lib/ai/embeddings'
 
 /**
@@ -67,7 +68,7 @@ export function AiSuggestButton({
   onAppend,
   disabled,
 }: AiSuggestButtonProps) {
-  const { t } = useTranslation()
+  const { t, locale } = useTranslation()
   const [open, setOpen] = useState(false)
   const [state, setState] = useState<SuggestState>({ kind: 'idle' })
   const wrapperRef = useRef<HTMLDivElement>(null)
@@ -257,7 +258,7 @@ export function AiSuggestButton({
                             {m.title}
                           </span>
                           <span className="shrink-0 text-xs text-slate-500">
-                            {(m.similarity * 100).toFixed(0)}%
+                            {formatPercent(m.similarity * 100, { locale, fractionDigits: 0 })}
                           </span>
                         </div>
                         <p className="mt-0.5 line-clamp-2 text-slate-400">

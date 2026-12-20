@@ -7,6 +7,12 @@ import { Users, Download, Send, Loader2, X, Save, BookOpen } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { dedupedTagList } from "@/lib/tags/dedupe"
 import { Button } from "@/components/ui/button"
+import {
+  formatCurrencyBRL,
+  formatDaysAgo,
+  formatNumber,
+  formatPhoneBR,
+} from "@/lib/format"
 
 // ------------------------------------------------------------
 // Públicos — audience builder. Composes e-commerce filters, shows a
@@ -112,7 +118,7 @@ function buildArgs(userId: string, f: Filters) {
 }
 
 const brl = (v: number | null) =>
-  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(v ?? 0)
+  formatCurrencyBRL(v ?? 0, { cents: false })
 
 const fieldClass =
   "w-full rounded-lg border border-slate-700 bg-slate-950/50 px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:border-primary focus:outline-none"
@@ -284,7 +290,7 @@ export default function AudiencesPage() {
           <div>
             <p className="text-xs uppercase tracking-wider text-slate-500">Público</p>
             <p className="text-xl font-bold tabular-nums text-white">
-              {loading ? <Loader2 className="h-5 w-5 animate-spin text-slate-500" /> : (count ?? 0).toLocaleString("pt-BR")}
+              {loading ? <Loader2 className="h-5 w-5 animate-spin text-slate-500" /> : formatNumber(count ?? 0)}
               {!loading && <span className="ml-1 text-sm font-normal text-slate-500">contatos</span>}
             </p>
           </div>
@@ -370,7 +376,7 @@ export default function AudiencesPage() {
             <p className="mt-4 mb-1.5 text-xs font-medium text-slate-400">Comprou (produto/categoria)</p>
             <input className={fieldClass} placeholder="ex.: Sutiã, Calcinha…"
               value={filters.productLike} onChange={(e) => set("productLike", e.target.value)} />
-            <p className="mt-4 mb-1.5 text-xs font-medium text-slate-400">NÃO comprou (cross-sell)</p>
+            <p className="mt-4 mb-1.5 text-xs font-medium text-slate-400">NÃO comprou (venda cruzada)</p>
             <input className={fieldClass} placeholder="ex.: Calcinha"
               value={filters.productNotLike} onChange={(e) => set("productNotLike", e.target.value)} />
             <p className="mt-1.5 text-xs text-slate-600">Acentos são ignorados (&quot;sutia&quot; acha &quot;Sutiã&quot;).</p>
@@ -440,7 +446,7 @@ export default function AudiencesPage() {
               </>
             )}
             <p className="mt-3 text-sm text-slate-300">
-              Vai usar <span className="font-bold text-white">{(sampleTarget ?? 0).toLocaleString("pt-BR")}</span> contatos
+              Vai usar <span className="font-bold text-white">{formatNumber(sampleTarget ?? 0)}</span> contatos
             </p>
           </div>
 
@@ -461,7 +467,7 @@ export default function AudiencesPage() {
         <section className="lg:col-span-2">
           <div className="rounded-xl border border-slate-800 bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
-              <h2 className="text-sm font-semibold text-white">Prévia {count != null && <span className="text-slate-500">(primeiros {rows.length} de {count.toLocaleString("pt-BR")})</span>}</h2>
+              <h2 className="text-sm font-semibold text-white">Prévia {count != null && <span className="text-slate-500">(primeiros {formatNumber(rows.length)} de {formatNumber(count)})</span>}</h2>
               <select className="rounded-lg border border-slate-700 bg-slate-950/50 px-2 py-1 text-xs text-white"
                 value={order} onChange={(e) => setOrder(e.target.value as typeof order)}>
                 <option value="spend">Maior gasto</option>
@@ -486,10 +492,10 @@ export default function AudiencesPage() {
                   {rows.map((r) => (
                     <tr key={r.contact_id} className="border-t border-slate-800/60">
                       <td className="max-w-[180px] truncate px-4 py-2 text-slate-200">{r.name ?? "—"}</td>
-                      <td className="px-4 py-2 text-slate-400">{r.phone ?? "—"}</td>
+                      <td className="px-4 py-2 text-slate-400">{formatPhoneBR(r.phone) || "—"}</td>
                       <td className="px-4 py-2 text-right tabular-nums text-slate-200">{brl(r.monetary_value)}</td>
-                      <td className="px-4 py-2 text-right tabular-nums text-slate-400">{r.frequency_count ?? 0}</td>
-                      <td className="px-4 py-2 text-right tabular-nums text-slate-400">{r.recency_days != null ? `${r.recency_days}d` : "—"}</td>
+                      <td className="px-4 py-2 text-right tabular-nums text-slate-400">{formatNumber(r.frequency_count ?? 0)}</td>
+                      <td className="px-4 py-2 text-right tabular-nums text-slate-400">{r.recency_days != null ? formatDaysAgo(r.recency_days) : "—"}</td>
                       <td className="px-4 py-2 text-slate-400">{SEGMENT_LABEL[r.segment ?? ""] ?? r.segment ?? "—"}</td>
                     </tr>
                   ))}
@@ -680,7 +686,7 @@ function BroadcastModal({ supabase, userId, filters, sampling, targetCount, onCl
           .eq("id", result.broadcast_id)
       }
 
-      toast.success(`Transmissão criada — ${result?.total_recipients ?? 0} destinatários`)
+      toast.success(`Transmissão criada — ${formatNumber(result?.total_recipients ?? 0)} destinatários`)
       onCreated(result?.broadcast_id)
     } catch (err) {
       console.error("[audiences] create campaign failed:", err)
@@ -698,7 +704,7 @@ function BroadcastModal({ supabase, userId, filters, sampling, targetCount, onCl
           <button onClick={onClose} className="text-slate-500 hover:text-white"><X className="h-5 w-5" /></button>
         </div>
         <p className="mt-1 text-sm text-slate-400">
-          Vai disparar para <span className="font-semibold text-white">{targetCount.toLocaleString("pt-BR")}</span> contatos.
+          Vai disparar para <span className="font-semibold text-white">{formatNumber(targetCount)}</span> contatos.
         </p>
 
         <p className="mt-4 mb-1.5 text-xs font-medium text-slate-400">Nome da transmissão</p>

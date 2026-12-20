@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/dialog';
 import { ArrowLeft, Send, Loader2, Users, Save } from 'lucide-react';
 import { useTranslation } from '@/hooks/use-translation';
+import { formatNumber } from '@/lib/format';
 import {
   ESTIMATED_COST_PER_MESSAGE_BRL,
   estimateBroadcastCostBRL,
@@ -224,7 +225,7 @@ export function Step4ScheduleSend({
               ) : (
                 <>
                   <Users className="h-3.5 w-3.5 text-primary" />
-                  <p className="font-medium text-white">{estimatedReach.toLocaleString('pt-BR')}</p>
+                  <p className="font-medium text-white">{formatNumber(estimatedReach)}</p>
                 </>
               )}
             </div>
@@ -255,7 +256,7 @@ export function Step4ScheduleSend({
             />
           </div>
           <p className="pb-2 text-sm text-slate-300" aria-live="polite">
-            Estimativa para {estimatedReach.toLocaleString('pt-BR')}{' '}
+            Estimativa para {formatNumber(estimatedReach)}{' '}
             destinatários:{' '}
             <strong className="text-white">{formatBRL(estimatedCost)}</strong>
           </p>
@@ -352,13 +353,13 @@ export function Step4ScheduleSend({
               <DialogTitle className="text-white">{t('broadcasts.confirmBroadcastTitle')}</DialogTitle>
               <DialogDescription className="text-slate-400">
                 {t('broadcasts.confirmBroadcastDesc')
-                  .replace('{reach}', estimatedReach.toLocaleString('pt-BR'))
+                  .replace('{reach}', formatNumber(estimatedReach))
                   .replace('{template}', template.name)}
               </DialogDescription>
               <div className="space-y-1.5 rounded-lg border border-slate-700 bg-slate-800/60 px-3 py-2.5 text-sm text-slate-200">
                 <p>
                   Público: {audienceLabel} ·{' '}
-                  {estimatedReach.toLocaleString('pt-BR')} destinatários
+                  {formatNumber(estimatedReach)} destinatários
                 </p>
                 <p>
                   Custo estimado: {formatBRL(estimatedCost)} (

@@ -47,6 +47,7 @@ import type {
 } from "@/types"
 import { cn } from "@/lib/utils"
 import { useTranslation } from "@/hooks/use-translation"
+import { formatCurrencyBRL, formatNumber, formatPercent } from "@/lib/format"
 
 // ------------------------------------------------------------
 // Types (builder-local — mirror the flattened rows we POST)
@@ -1723,7 +1724,14 @@ function previewFor(step: BuilderStep, t: (key: string) => string): string {
       return (step.step_config.subject as string) || t("automations.builder.noSubject")
     case "create_coupon": {
       const percent = step.step_config.discount_type === "percent"
-      return `${percent ? "" : "R$ "}${step.step_config.amount ?? "?"}${percent ? "%" : ""} · ${step.step_config.valid_days ?? "?"} d`
+      const amount = Number(step.step_config.amount)
+      const amountLabel = Number.isFinite(amount)
+        ? percent
+          ? formatPercent(amount, { fractionDigits: 0 })
+          : formatCurrencyBRL(amount, { cents: false })
+        : "?"
+      const validDays = Number(step.step_config.valid_days)
+      return `${amountLabel} · ${Number.isFinite(validDays) ? formatNumber(validDays) : "?"} d`
     }
     default:
       return ""

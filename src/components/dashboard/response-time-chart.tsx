@@ -6,6 +6,7 @@ import type { ResponseTimeSummary } from '@/lib/dashboard/types'
 import { EmptyState } from './empty-state'
 import { Skeleton } from './skeleton'
 import { useTranslation } from '@/hooks/use-translation'
+import { formatNumber } from '@/lib/format'
 
 interface ResponseTimeChartProps {
   data: ResponseTimeSummary | null
@@ -42,12 +43,12 @@ export function ResponseTimeChart({
             <div className="text-slate-400">
               {t('dashboard.thisWeek')}{' '}
               <span className="font-medium text-white tabular-nums">
-                {fmt(data.thisWeekAvg)}
+                {fmt(data.thisWeekAvg, locale)}
               </span>
             </div>
             <div className="text-slate-500">
               {t('dashboard.lastWeek')}{' '}
-              <span className="tabular-nums">{fmt(data.lastWeekAvg)}</span>
+              <span className="tabular-nums">{fmt(data.lastWeekAvg, locale)}</span>
             </div>
           </div>
         )}
@@ -117,7 +118,7 @@ function Bars({
               dominantBaseline="middle"
               className="fill-slate-400 text-xs"
             >
-              {t}m
+              {formatNumber(t, { locale })}m
             </text>
           </g>
         )
@@ -143,7 +144,7 @@ function Bars({
             textAnchor="end"
             className="fill-rose-300 text-xs"
           >
-            {t('dashboard.targetTime').replace('{minutes}', String(thresholdMinutes))}
+            {t('dashboard.targetTime').replace('{minutes}', formatNumber(thresholdMinutes, { locale }))}
           </text>
         </g>
       )}
@@ -168,8 +169,8 @@ function Bars({
             >
               <title>
                 {t('common.daysShort.' + i)}:{' '}
-                {b.avgMinutes == null ? t('dashboard.noSamples') : t('dashboard.minAvg').replace('{minutes}', b.avgMinutes.toFixed(1))}
-                {b.samples > 0 ? ` ${b.samples === 1 ? t('dashboard.oneSampleCount') : t('dashboard.samplesCount').replace('{count}', String(b.samples))}` : ''}
+                {b.avgMinutes == null ? t('dashboard.noSamples') : t('dashboard.minAvg').replace('{minutes}', formatNumber(b.avgMinutes, { locale, fractionDigits: 1 }))}
+                {b.samples > 0 ? ` ${b.samples === 1 ? t('dashboard.oneSampleCount') : t('dashboard.samplesCount').replace('{count}', formatNumber(b.samples, { locale }))}` : ''}
               </title>
             </rect>
             <text
@@ -187,11 +188,11 @@ function Bars({
   )
 }
 
-function fmt(mins: number | null): string {
+function fmt(mins: number | null, locale: string): string {
   if (mins == null) return '—'
   if (mins < 1) return `${Math.max(1, Math.round(mins * 60))}s`
-  if (mins < 60) return `${mins.toFixed(1)}m`
-  return `${(mins / 60).toFixed(1)}h`
+  if (mins < 60) return `${formatNumber(mins, { locale, fractionDigits: 1 })}m`
+  return `${formatNumber(mins / 60, { locale, fractionDigits: 1 })}h`
 }
 
 function niceCeil(max: number): number {

@@ -103,8 +103,11 @@ export const translations = {
     },
     commandPalette: {
       title: "Search",
-      placeholder: "Search screens, settings and actions…",
-      empty: "Nothing found. Try “inbox”, “templates” or “WhatsApp”.",
+      placeholder: "Search conversations, contacts, screens and actions…",
+      empty: "Nothing found. Try a contact name, phone number or “inbox”.",
+      searching: "Searching…",
+      conversations: "Conversations",
+      contacts: "Contacts",
       screens: "Screens",
       actions: "Actions",
       settings: "Settings",
@@ -1527,7 +1530,7 @@ export const translations = {
       revenueBySegmentDesc: "Where the money actually comes from.",
       heatmapTitle: "Recency × Frequency",
       heatmapDesc: "Density of customers across the R×F matrix. Higher R = recent, higher F = frequent.",
-      heatmapLegend: "R5 = most recent buyers. F5 = most frequent buyers. Champions live in the bottom-right.",
+      heatmapLegend: "R5 = most recent buyers (top row). F5 = most frequent buyers. Champions live in the top-right.",
       explorerTitle: "Explore segments",
       explorerDesc: "Click a segment to drill into its customers — search and export.",
       exportCsv: "Export CSV",
@@ -1656,8 +1659,11 @@ export const translations = {
     },
     commandPalette: {
       title: "Buscar",
-      placeholder: "Buscar telas, configurações e ações…",
-      empty: "Nada encontrado. Tente “caixa de entrada”, “modelos” ou “WhatsApp”.",
+      placeholder: "Buscar conversas, contatos, telas e ações…",
+      empty: "Nada encontrado. Tente um nome, telefone ou “caixa de entrada”.",
+      searching: "Buscando…",
+      conversations: "Conversas",
+      contacts: "Contatos",
       screens: "Telas",
       actions: "Ações",
       settings: "Configurações",
@@ -2236,7 +2242,7 @@ export const translations = {
       }
     },
     automations: {
-      title: "Automações Sem Código",
+      title: "Automações",
       subtitle: "Gatilhe ações automáticas com base em mensagens e etiquetas.",
       newAutomation: "Nova Automação",
       quickStartTemplates: "Modelos de início rápido",
@@ -2917,7 +2923,7 @@ export const translations = {
       title: "Agente IA",
       subtitle: "Configure o copiloto de IA que lê sua base de conhecimento e sugere respostas para o seu time.",
       enable: "Ativar agente de IA",
-      enableDesc: "Quando ativo, o botão 'Sugerir resposta' aparece no inbox.",
+      enableDesc: "Quando ativo, o botão 'Sugerir resposta' aparece na caixa de entrada.",
       name: "Nome do agente",
       namePlaceholder: "Copiloto de Atendimento",
       provider: "Provedor",
@@ -2964,10 +2970,10 @@ export const translations = {
         approve: "Aprovar",
         reject: "Rejeitar",
         approved: "Aprovado — adicionado à base",
-        approvedNoEmbed: "Aprovado — embedding será refeito depois",
+        approvedNoEmbed: "Aprovado — a busca inteligente será refeita depois",
         rejected: "Rejeitado",
         emptyTitle: "Nada pendente",
-        emptySubtitle: "Clique no ícone de boné de formatura em uma resposta sua no inbox para extrair um fato.",
+        emptySubtitle: "Clique no ícone de boné de formatura em uma resposta sua na caixa de entrada para extrair um fato.",
         errEmpty: "Título e conteúdo não podem ficar vazios",
         mineButton: "Minerar histórico de conversas",
         mineStop: "Parar",
@@ -2977,22 +2983,22 @@ export const translations = {
       },
       kb: {
         title: "Base de conhecimento",
-        subtitle: "Itens que o agente consulta antes de responder. Edite a qualquer momento; os embeddings são recalculados ao salvar.",
+        subtitle: "Itens que o agente consulta antes de responder. Edite a qualquer momento; a busca inteligente é atualizada ao salvar.",
         add: "Adicionar item",
-        ingest: "Ingerir documento",
-        ingestTitle: "Ingerir conteúdo",
+        ingest: "Importar documento",
+        ingestTitle: "Importar conteúdo",
         ingestText: "Colar texto",
         ingestUrl: "De uma URL",
         ingestSourceName: "Nome da fonte (opcional)",
         ingestSourceNamePlaceholder: "FAQ 2025, Política de troca, etc.",
         ingestTextLabel: "Cole o texto bruto — parágrafos viram itens separados.",
-        ingestTextPlaceholder: "Cole uma FAQ, política, despejo de conhecimento…",
+        ingestTextPlaceholder: "Cole perguntas frequentes, políticas, informações da empresa…",
         ingestUrlLabel: "URL pública",
         ingestUrlHelp: "Buscamos a página e removemos HTML para texto puro. SPAs renderizadas por JS podem vir vazias.",
-        ingestRun: "Executar ingestão",
-        ingestRunning: "Ingerindo…",
-        ingestDone: "{count} itens ingeridos",
-        ingestResult: "Criados {created} itens ({embedded} com embedding) a partir de {total} pedaços.",
+        ingestRun: "Importar",
+        ingestRunning: "Importando…",
+        ingestDone: "{count} itens importados",
+        ingestResult: "Criados {created} itens ({embedded} prontos para a busca inteligente) a partir de {total} trechos.",
         ingestErrors: "{count} erros",
         addFirst: "Adicionar o primeiro item",
         emptyTitle: "Base de conhecimento vazia",
@@ -3005,8 +3011,8 @@ export const translations = {
         entryContentPlaceholder: "Atendemos de segunda a sexta, das 9h às 18h (horário de Brasília).",
         entryContentHelp: "Use linguagem natural — o agente cita esse conteúdo nas respostas.",
         saved: "Item salvo",
-        savedNoEmbedding: "Item salvo sem embedding",
-        noEmbedding: "sem embedding",
+        savedNoEmbedding: "Item salvo sem busca inteligente",
+        noEmbedding: "sem busca inteligente",
         deleteConfirm: "Apagar este item permanentemente?",
         deleted: "Item apagado",
         sourceManual: "manual",
@@ -3017,14 +3023,14 @@ export const translations = {
     },
     mensurar: {
       title: "Mensurar",
-      subtitle: "Acompanhe suas campanhas do Meta Ads, meça o CPL e calcule o ROAS a partir dos seus leads no WhatsApp.",
-      totalLeads: "Total de Leads",
+      subtitle: "Acompanhe suas campanhas do Meta Ads, meça o CPL e calcule o ROAS a partir dos contatos captados no WhatsApp.",
+      totalLeads: "Contatos captados",
       totalSpend: "Gasto Total",
       avgCPL: "CPL Médio",
       roas: "ROAS Estimado",
       colCampaign: "Campanha",
       colAdset: "Conjunto de Anúncios",
-      colLeads: "Leads",
+      colLeads: "Contatos",
       colConversions: "Conversões",
       colSpend: "Gasto",
       colCPL: "CPL",
@@ -3034,7 +3040,7 @@ export const translations = {
       noCampaignData: "Nenhum dado de campanha para este período.",
       noCampaignDataHint: "Sincronize com o Meta Ads ou atribua contatos a campanhas para ver os dados aqui.",
       noTimelineData: "Nenhum dado de atribuição para este período.",
-      leadsTimeline: "Leads ao Longo do Tempo",
+      leadsTimeline: "Contatos captados ao longo do tempo",
       campaignsBreakdown: "Desempenho por Campanha",
       syncWithMeta: "Sincronizar com Meta",
       syncing: "Sincronizando…",
@@ -3080,7 +3086,7 @@ export const translations = {
       revenueBySegmentDesc: "De onde o dinheiro realmente vem.",
       heatmapTitle: "Recência × Frequência",
       heatmapDesc: "Densidade de clientes na matriz R×F. R alto = compraram recente, F alto = compram com frequência.",
-      heatmapLegend: "R5 = compradores mais recentes. F5 = mais frequentes. Campeões ficam no canto inferior direito.",
+      heatmapLegend: "R5 = compradores mais recentes (linha do topo). F5 = mais frequentes. Campeões ficam no canto superior direito.",
       explorerTitle: "Explorar segmentos",
       explorerDesc: "Clique num segmento para ver os clientes — busque e exporte.",
       exportCsv: "Exportar CSV",
@@ -3094,15 +3100,15 @@ export const translations = {
       topAtRisk: "Em risco — agir agora",
       topAtRiskDesc: "Compravam muito; não compram há um tempo. Janela de recuperação fechando.",
       topChampions: "Campeões — manter ativos",
-      topChampionsDesc: "Maior valor e recentemente ativos. Vale cross-sell e benefícios VIP.",
+      topChampionsDesc: "Maior valor e recentemente ativos. Vale venda cruzada e benefícios VIP.",
       noContacts: "Nenhum contato neste segmento ainda.",
-      insightsTitle: "Insights automáticos",
+      insightsTitle: "Destaques automáticos",
       insight: {
-        paretoChampions: "Seus {count} Campeões ({custPct}% dos clientes) trazem {revPct}% da receita. Reativá-los rende mais do que adquirir leads novos.",
+        paretoChampions: "Seus {count} Campeões ({custPct}% dos clientes) trazem {revPct}% da receita. Reativá-los rende mais do que captar contatos novos.",
         atRisk: "{count} clientes estão em risco, somando {revenue} em valor histórico. Envie uma mensagem de recuperação antes que percam o vínculo.",
         manyLost: "{pct}% da base está classificada como Perdida. Vale uma campanha de reativação — mesmo recuperar 5% já tem impacto.",
         winback: "{count} clientes hibernando. Acorde com uma oferta segmentada.",
-        championTicket: "Campeões gastam {multiple}× a média ({ticket} por pedido). Cross-sell aqui compensa.",
+        championTicket: "Campeões gastam {multiple}× a média ({ticket} por pedido). Venda cruzada aqui compensa.",
       },
       metrics: {
         customers: "Clientes",
@@ -3118,6 +3124,7 @@ export type TranslationKey = typeof translations.en;
 
 export function translateStageName(name: string, t: (key: string) => string): string {
   const mapping: Record<string, string> = {
+    "Lead": "pipelines.stages.newLead",
     "New Lead": "pipelines.stages.newLead",
     "Qualified": "pipelines.stages.qualified",
     "Proposal Sent": "pipelines.stages.proposalSent",
@@ -3128,4 +3135,15 @@ export function translateStageName(name: string, t: (key: string) => string): st
   if (!key) return name;
   const translated = t(key);
   return translated === key ? name : translated;
+}
+
+/**
+ * Nome de funil vindo do banco: funis semeados antes da tradução
+ * guardam "Sales Pipeline". Traduz só esse default conhecido na
+ * exibição — nome que o usuário escolheu passa intacto, sem migration.
+ */
+export function translatePipelineName(name: string, t: (key: string) => string): string {
+  if (name !== "Sales Pipeline" && name !== "Sales Pipelines") return name;
+  const translated = t("pipelines.pipelineName");
+  return translated === "pipelines.pipelineName" ? name : translated;
 }

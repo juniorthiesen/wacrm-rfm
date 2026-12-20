@@ -36,6 +36,7 @@ import { ConversationsChart } from '@/components/dashboard/conversations-chart'
 import { PipelineDonut } from '@/components/dashboard/pipeline-donut'
 import { ResponseTimeChart } from '@/components/dashboard/response-time-chart'
 import { ActivityFeed } from '@/components/dashboard/activity-feed'
+import { formatCurrencyBRL, formatNumber } from '@/lib/format'
 
 type RangeDays = 7 | 30 | 90
 
@@ -156,8 +157,8 @@ export default function DashboardPage() {
   const getDeltaLabel = useCallback((delta: number, suffix: string): string => {
     if (delta === 0) return `${t('dashboard.noChange')} ${suffix}`
     const sign = delta > 0 ? '+' : ''
-    return `${sign}${delta.toLocaleString()} ${suffix}`
-  }, [t])
+    return `${sign}${formatNumber(delta, { locale })} ${suffix}`
+  }, [t, locale])
 
   return (
     <div className="space-y-5">
@@ -187,7 +188,7 @@ export default function DashboardPage() {
           <>
             <MetricCard
               title={t('dashboard.activeConversations')}
-              value={metrics.activeConversations.current.toLocaleString()}
+              value={formatNumber(metrics.activeConversations.current, { locale })}
               icon={MessageSquare}
               delta={{
                 sign: metrics.activeConversations.previous,
@@ -196,7 +197,7 @@ export default function DashboardPage() {
             />
             <MetricCard
               title={t('dashboard.newContactsToday')}
-              value={metrics.newContactsToday.current.toLocaleString()}
+              value={formatNumber(metrics.newContactsToday.current, { locale })}
               icon={UserPlus}
               delta={{
                 sign:
@@ -209,13 +210,13 @@ export default function DashboardPage() {
             />
             <MetricCard
               title={t('dashboard.openDealsValue')}
-              value={formatCurrency(metrics.openDealsValue, locale)}
+              value={formatCurrencyBRL(metrics.openDealsValue, { locale, cents: false })}
               icon={DollarSign}
-              subtitle={`${metrics.openDealsCount} ${t(metrics.openDealsCount === 1 ? 'dashboard.openDealsCount' : 'dashboard.openDealsCountPlural')}`}
+              subtitle={`${formatNumber(metrics.openDealsCount, { locale })} ${t(metrics.openDealsCount === 1 ? 'dashboard.openDealsCount' : 'dashboard.openDealsCountPlural')}`}
             />
             <MetricCard
               title={t('dashboard.messagesSentToday')}
-              value={metrics.messagesSentToday.current.toLocaleString()}
+              value={formatNumber(metrics.messagesSentToday.current, { locale })}
               icon={Send}
               delta={{
                 sign:
@@ -286,14 +287,3 @@ export default function DashboardPage() {
   )
 }
 
-// ------------------------------------------------------------
-
-function formatCurrency(v: number, locale: string): string {
-  const isPt = locale.startsWith('pt')
-  return new Intl.NumberFormat(isPt ? 'pt-BR' : locale, {
-    style: 'currency',
-    currency: 'BRL', // amounts are BRL regardless of UI language
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(v)
-}

@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useTranslation } from '@/hooks/use-translation';
+import { formatNumber } from '@/lib/format';
 
 type AudienceType = 'all' | 'tags' | 'custom_field' | 'csv';
 type CustomFieldOperator = 'is' | 'is_not' | 'contains';
@@ -460,7 +461,7 @@ export function Step2SelectAudience({
           <div className="flex items-center gap-2">
             <Users className="h-4 w-4 text-primary" />
             <span className="text-sm text-white">
-              {estimatedCount.toLocaleString('pt-BR')}
+              {formatNumber(estimatedCount)}
             </span>
             <span className="text-xs text-slate-400">{t('broadcasts.estimatedRecipients')}</span>
           </div>

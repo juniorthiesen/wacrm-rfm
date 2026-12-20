@@ -21,6 +21,8 @@ import { format } from "date-fns";
 import { ptBR, enUS } from "date-fns/locale";
 import { useTranslation } from "@/hooks/use-translation";
 import { CommerceSection } from "./commerce-section";
+import { formatPhone } from "@/lib/contacts/phone";
+import { formatNumber } from "@/lib/format";
 
 interface ContactSidebarProps {
   contact: Contact | null;
@@ -135,7 +137,8 @@ export function ContactSidebar({ contact, className }: ContactSidebarProps) {
     );
   }
 
-  const displayName = contact.name || contact.phone || contact.email || "?";
+  const displayName =
+    contact.name || formatPhone(contact.phone) || contact.email || "?";
   const initials = displayName.charAt(0).toUpperCase();
 
   return (
@@ -170,7 +173,7 @@ export function ContactSidebar({ contact, className }: ContactSidebarProps) {
               className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-300 transition-colors hover:bg-slate-800"
             >
               <Phone className="h-4 w-4 text-slate-500" />
-              <span className="flex-1 text-left">{contact.phone}</span>
+              <span className="flex-1 text-left">{formatPhone(contact.phone)}</span>
               {copied ? (
                 <Check className="h-3 w-3 text-primary" />
               ) : (
@@ -245,7 +248,7 @@ export function ContactSidebar({ contact, className }: ContactSidebarProps) {
                     <div className="mt-1 flex items-center justify-between text-xs text-slate-400">
                       <span>
                         {deal.currency ?? "$"}
-                        {deal.value.toLocaleString(locale)}
+                        {formatNumber(deal.value, { locale })}
                       </span>
                       {deal.stage && (
                         <span

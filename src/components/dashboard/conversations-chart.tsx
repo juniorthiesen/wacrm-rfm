@@ -7,6 +7,7 @@ import { EmptyState } from './empty-state'
 import { Skeleton } from './skeleton'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/hooks/use-translation'
+import { formatNumber } from '@/lib/format'
 
 type RangeDays = 7 | 30 | 90
 
@@ -223,7 +224,7 @@ function LineSvg({
                 dominantBaseline="middle"
                 className="fill-slate-400 text-xs"
               >
-                {t}
+                {formatNumber(t, { locale })}
               </text>
             </g>
           )
@@ -293,11 +294,11 @@ function LineSvg({
           <div className="mt-1 flex flex-col gap-0.5">
             <span className="flex items-center gap-1.5 text-blue-300">
               <span className="inline-block h-1.5 w-1.5 rounded-full bg-blue-500" />
-              {t('dashboard.incomingCount').replace('{count}', String(hovered.incoming))}
+              {t('dashboard.incomingCount').replace('{count}', formatNumber(hovered.incoming, { locale }))}
             </span>
             <span className="flex items-center gap-1.5 text-primary">
               <span className="inline-block h-1.5 w-1.5 rounded-full bg-primary" />
-              {t('dashboard.outgoingCount').replace('{count}', String(hovered.outgoing))}
+              {t('dashboard.outgoingCount').replace('{count}', formatNumber(hovered.outgoing, { locale }))}
             </span>
           </div>
         </div>

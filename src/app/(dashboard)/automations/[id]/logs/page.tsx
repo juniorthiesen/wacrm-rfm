@@ -21,6 +21,7 @@ import type {
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { formatRelative } from "@/lib/automations/trigger-meta"
+import { formatPhoneBR } from "@/lib/format"
 
 export default function AutomationLogsPage({
   params,
@@ -129,7 +130,9 @@ export default function AutomationLogsPage({
                   <StatusBadge status={log.status} />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium text-white">
-                      {log.contact?.name ?? log.contact?.phone ?? "Contato desconhecido"}
+                      {log.contact?.name ??
+                        (formatPhoneBR(log.contact?.phone) ||
+                          "Contato desconhecido")}
                     </div>
                     <div className="truncate text-xs text-slate-500">
                       {log.trigger_event} · {log.steps_executed?.length ?? 0}{" "}
