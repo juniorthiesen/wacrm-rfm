@@ -230,3 +230,34 @@ export function isLegacyFormat(encryptedText: string): boolean {
   const keyId = gcmKeyId(encryptedText.split(':'))
   return keyId === null || keyId !== activeKeyring().currentId
 }
+
+/**
+ * Columns that historically stored PLAINTEXT (Meta Ads token, Woo
+ * credentials/webhook secret — T1b) get an `enc1:` wrapper so a
+ * legacy plaintext value can never be mistaken for ciphertext (a
+ * user-chosen webhook secret could otherwise look like `iv:ct:tag`).
+ * Reads accept both: wrapped values decrypt, anything else is the
+ * legacy plaintext and is returned as-is, so deploying this code
+ * cannot break an existing credential. Writes always wrap.
+ */
+const STORED_SECRET_PREFIX = 'enc1:'
+
+export function encryptStoredSecret(plaintext: string): string {
+  return STORED_SECRET_PREFIX + encrypt(plaintext)
+}
+
+export function decryptStoredSecret(stored: string): string {
+  if (!stored.startsWith(STORED_SECRET_PREFIX)) return stored
+  return decrypt(stored.slice(STORED_SECRET_PREFIX.length))
+}
+
+export function isStoredSecretCurrent(stored: string): boolean {
+  return (
+    stored.startsWith(STORED_SECRET_PREFIX) &&
+    !isLegacyFormat(stored.slice(STORED_SECRET_PREFIX.length))
+  )
+}
+
+export function reencryptStoredSecret(stored: string): string {
+  return encryptStoredSecret(decryptStoredSecret(stored))
+}

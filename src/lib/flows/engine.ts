@@ -666,6 +666,15 @@ async function advanceFromNodeKey(
     if (node.node_type === "set_tag") {
       const cfg = node.config as unknown as SetTagNodeConfig;
       try {
+        // Service-role write: the tag in node config must belong to
+        // the run's owner, never to another tenant.
+        const { data: ownedTag } = await db
+          .from("tags")
+          .select("id")
+          .eq("id", cfg.tag_id)
+          .eq("user_id", run.user_id)
+          .maybeSingle();
+        if (!ownedTag) throw new Error("tag_not_owned");
         if (cfg.mode === "add") {
           await db
             .from("contact_tags")

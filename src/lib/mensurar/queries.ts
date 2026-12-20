@@ -4,33 +4,7 @@ import type {
   CampaignBreakdownRow,
   LeadsTimelinePoint,
   CampaignOption,
-  MetaAdsConfig,
 } from './types'
-
-// ─── Config ──────────────────────────────────────────────────────────────────
-
-export async function loadMetaAdsConfig(
-  db: SupabaseClient,
-): Promise<MetaAdsConfig | null> {
-  const { data } = await db
-    .from('meta_ads_config')
-    .select('*')
-    .maybeSingle()
-  return data ?? null
-}
-
-export async function saveMetaAdsConfig(
-  db: SupabaseClient,
-  config: { access_token: string; ad_account_id: string },
-): Promise<void> {
-  const { data: { user } } = await db.auth.getUser()
-  if (!user) throw new Error('Not authenticated')
-  await db.from('meta_ads_config').upsert({
-    user_id: user.id,
-    access_token: config.access_token,
-    ad_account_id: config.ad_account_id,
-  }, { onConflict: 'user_id' })
-}
 
 // ─── KPI Summary ─────────────────────────────────────────────────────────────
 

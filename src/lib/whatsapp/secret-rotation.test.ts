@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { decrypt, encrypt, isLegacyFormat } from './encryption'
+import {
+  decrypt,
+  decryptStoredSecret,
+  encrypt,
+  encryptStoredSecret,
+  isLegacyFormat,
+  isStoredSecretCurrent,
+} from './encryption'
 import {
   parseRotationArgs,
   rotateTable,
@@ -13,7 +20,7 @@ const TABLE: EncryptedTable = {
   columns: ['access_token', 'verify_token'],
 }
 
-type Row = Record<string, string | null>
+type Row = Record<string, unknown>
 
 /** Minimal in-memory Supabase stand-in for the rotation walk. */
 function fakeDb(rows: Row[]) {
@@ -21,14 +28,14 @@ function fakeDb(rows: Row[]) {
   const db = {
     from() {
       let mode: 'select' | 'update' = 'select'
-      let patch: Record<string, string> = {}
-      const filters: Array<[string, string]> = []
+      let patch: Record<string, unknown> = {}
+      const filters: Array<[string, unknown]> = []
       let limit = Number.POSITIVE_INFINITY
       const query = {
         select() {
           return query
         },
-        update(p: Record<string, string>) {
+        update(p: Record<string, unknown>) {
           mode = 'update'
           patch = p
           return query
@@ -44,7 +51,7 @@ function fakeDb(rows: Row[]) {
           filters.push([`gt:${column}`, value])
           return query
         },
-        eq(column: string, value: string) {
+        eq(column: string, value: unknown) {
           filters.push([column, value])
           return query
         },
@@ -52,8 +59,9 @@ function fakeDb(rows: Row[]) {
           const matches = (row: Row) =>
             filters.every(([column, value]) =>
               column.startsWith('gt:')
-                ? String(row[column.slice(3)]) > value
-                : row[column] === value,
+                ? String(row[column.slice(3)]) > String(value)
+                : // JSONB compare-and-swap is by value in PostgREST.
+                  JSON.stringify(row[column]) === JSON.stringify(value),
             )
           if (mode === 'select') {
             resolve({
@@ -175,5 +183,66 @@ describe('rotateTable with synthetic secrets', () => {
     }
     expect(state.rows[0].access_token).toBe(foreign)
     expect(state.updates).toBe(0)
+  })
+})
+
+describe('rotateTable storedSecret + JSONB (Meta Ads / Woo)', () => {
+  const WOO: EncryptedTable = {
+    table: 'integration_configs',
+    columns: ['webhook_secret'],
+    storedSecret: true,
+    jsonColumns: [
+      { column: 'credentials', keys: ['consumer_key', 'consumer_secret'] },
+    ],
+  }
+  const storedDeps = (db: SupabaseClient, dryRun: boolean) => ({
+    db,
+    isStale: (value: string, table: EncryptedTable) =>
+      table.storedSecret ? !isStoredSecretCurrent(value) : isLegacyFormat(value),
+    reencrypt: (value: string) =>
+      encryptStoredSecret(decryptStoredSecret(value)),
+    options: { dryRun, batchSize: 200 },
+  })
+
+  it('dry-run counts legacy plaintext without writing', async () => {
+    const { db, state } = fakeDb([
+      {
+        id: '1',
+        user_id: 'u1',
+        webhook_secret: 'plain-wh',
+        credentials: { consumer_key: 'ck_plain', consumer_secret: 'cs_plain', other: 'keep' },
+      },
+    ])
+    const result = await rotateTable(WOO, storedDeps(db, true))
+    expect(result.counts).toEqual({
+      scanned: 3, current: 0, rotated: 3, failed: 0, conflicts: 0,
+    })
+    expect(state.updates).toBe(0)
+    expect(state.rows[0].webhook_secret).toBe('plain-wh')
+  })
+
+  it('apply encrypts plaintext + JSONB fields, preserves other keys, idempotent', async () => {
+    const { db, state } = fakeDb([
+      {
+        id: '1',
+        user_id: 'u1',
+        webhook_secret: 'plain-wh',
+        credentials: { consumer_key: 'ck_plain', consumer_secret: 'cs_plain', other: 'keep' },
+      },
+    ])
+    const first = await rotateTable(WOO, storedDeps(db, false))
+    expect(first.counts.rotated).toBe(3)
+    const row = state.rows[0]
+    expect(String(row.webhook_secret).startsWith('enc1:')).toBe(true)
+    expect(decryptStoredSecret(String(row.webhook_secret))).toBe('plain-wh')
+    const creds = row.credentials as Record<string, string>
+    expect(creds.consumer_key.startsWith('enc1:')).toBe(true)
+    expect(decryptStoredSecret(creds.consumer_secret)).toBe('cs_plain')
+    expect(creds.other).toBe('keep')
+
+    const second = await rotateTable(WOO, storedDeps(db, false))
+    expect(second.counts).toEqual({
+      scanned: 3, current: 3, rotated: 0, failed: 0, conflicts: 0,
+    })
   })
 })

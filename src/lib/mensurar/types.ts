@@ -1,13 +1,11 @@
 // Types for the Mensurar (Meta Ads Attribution) module
 
-export interface MetaAdsConfig {
-  id: string
-  user_id: string
-  access_token: string
+// Public (masked) Meta Ads config returned by /api/meta/config —
+ // the access token itself never reaches the browser (T1b).
+export interface MetaAdsConfigPublic {
+  configured: boolean
   ad_account_id: string
   last_synced_at: string | null
-  created_at: string
-  updated_at: string
 }
 
 // Raw row from ad_campaigns_cache
