@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { memo, useState, useEffect, useCallback, useRef } from "react";
 import { cn } from "@/lib/utils";
 import type { Message, MessageReaction } from "@/types";
 import {
@@ -87,6 +87,32 @@ function MediaImage({
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
+  // Media is fetched only when the bubble approaches the viewport:
+  // opening a thread with dozens of photos used to fire every proxy
+  // fetch at once, most for images far above the fold. The
+  // placeholder keeps the same box so scroll position is stable.
+  const [nearViewport, setNearViewport] = useState(false);
+  const placeholderRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (nearViewport) return;
+    const el = placeholderRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setNearViewport(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setNearViewport(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "400px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [nearViewport]);
 
   const loadImage = useCallback(async () => {
     if (!url) return;
@@ -111,8 +137,8 @@ function MediaImage({
   }, [url]);
 
   useEffect(() => {
-    loadImage();
-  }, [loadImage]);
+    if (nearViewport) void loadImage();
+  }, [loadImage, nearViewport]);
 
   // Separate effect keyed on `src` itself so the cleanup always revokes the
   // blob URL that's actually current, instead of a stale one captured by
@@ -135,8 +161,14 @@ function MediaImage({
 
   if (loading) {
     return (
-      <div className="flex h-40 w-60 items-center justify-center rounded-lg bg-slate-700">
-        <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      <div
+        ref={placeholderRef}
+        className="flex h-40 w-60 items-center justify-center rounded-lg bg-slate-700"
+        aria-label={nearViewport ? "Carregando imagem" : undefined}
+      >
+        {nearViewport && (
+          <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+        )}
       </div>
     );
   }
@@ -146,6 +178,8 @@ function MediaImage({
       <img
         src={src ?? ""}
         alt={alt}
+        loading="lazy"
+        decoding="async"
         className="max-h-64 max-w-60 rounded-lg object-cover"
         onError={() => setError(true)}
       />
@@ -200,6 +234,7 @@ function MessageContent({ message }: { message: Message }) {
             <video
               src={message.media_url}
               controls
+              preload="none"
               className="max-h-64 max-w-60 rounded-lg"
             />
           ) : (
@@ -217,7 +252,7 @@ function MessageContent({ message }: { message: Message }) {
       return (
         <div>
           {message.media_url ? (
-            <audio src={message.media_url} controls className="max-w-60" />
+            <audio src={message.media_url} controls preload="none" className="max-w-60" />
           ) : (
             <MediaUnavailable label="Áudio" />
           )}
@@ -314,7 +349,10 @@ function MessageContent({ message }: { message: Message }) {
   }
 }
 
-export function MessageBubble({
+// Memoised: a realtime arrival re-renders the thread, but only the
+// bubbles whose message/reactions actually changed re-render. The
+// thread passes stable callbacks and identity-preserved messages.
+export const MessageBubble = memo(function MessageBubble({
   message,
   reply,
   reactions,
@@ -364,4 +402,4 @@ export function MessageBubble({
       )}
     </div>
   );
-}
+});

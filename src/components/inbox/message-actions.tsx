@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { CornerUpLeft, Copy, GraduationCap, SmilePlus } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -35,7 +35,7 @@ interface MessageActionsProps {
  * itself stays a pure presenter — this component owns the action surface so
  * the bubble's render path is unaffected when the toolbar isn't visible.
  */
-export function MessageActions({
+export const MessageActions = memo(function MessageActions({
   message,
   onReply,
   onReact,
@@ -177,4 +177,4 @@ export function MessageActions({
       </div>
     </div>
   );
-}
+});

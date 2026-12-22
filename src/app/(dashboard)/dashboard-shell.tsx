@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from "@/hooks/use-auth";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
 import { CommandPalette } from "@/components/layout/command-palette";
+import { TotalUnreadProvider } from "@/hooks/use-total-unread";
 
 // Auth-gated dashboard shell. Extracted from the layout so the layout
 // itself can stay a server component and export metadata (noindex) —
@@ -59,7 +60,11 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
 
   if (!user) return null;
 
+  // TotalUnreadProvider mounts only once the user is known (this
+  // branch), so its single count query + realtime channel serve the
+  // sidebar badge and the inbox chip from one source.
   return (
+    <TotalUnreadProvider>
     <div className="flex h-dvh overflow-hidden bg-slate-950">
       <Sidebar open={sidebarOpen} onClose={closeSidebar} />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -74,6 +79,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
       </div>
       <CommandPalette />
     </div>
+    </TotalUnreadProvider>
   );
 }
 
