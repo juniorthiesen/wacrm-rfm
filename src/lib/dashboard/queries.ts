@@ -1,7 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   daysAgoStart,
-  DOW_SHORT_MON_FIRST,
   lastNDayKeys,
   localDayKey,
   mondayIndex,
@@ -14,16 +13,20 @@ import type {
   PipelineDonutData,
   PipelineStageSlice,
   RepurchaseMetrics,
-  ResponseTimeBucket,
   ResponseTimeSummary,
 } from './types'
 
 // ------------------------------------------------------------
-// All client-side aggregation. RLS scopes every query to the
-// signed-in user automatically, so we never pass user_id explicitly
-// here. Perf is acceptable for the current scale (low thousands of
-// messages) — if a tenant's dataset outgrows this, we'd migrate the
-// heavy aggregations to SQL RPCs. Noted in the PR.
+// Dashboard data loading. RLS scopes plain table queries to the
+// signed-in user automatically. Aggregations over `messages`
+// (conversations series, response time) and orders (repurchase)
+// run set-based in Postgres via RPCs (migrations 038/059): a
+// client-side select over raw messages is silently capped at
+// 1000 rows by PostgREST, which flatlined the 30/90-day chart
+// once a window held more than 1000 messages. If migration 059
+// is not applied yet, the message widgets fall back to a fully
+// paginated raw fetch, so deploying code before the migration
+// is safe (just slower).
 // ------------------------------------------------------------
 
 type DB = SupabaseClient
@@ -63,15 +66,19 @@ export async function loadMetrics(db: DB): Promise<MetricsBundle> {
       .gte('created_at', yesterdayStart)
       .lt('created_at', todayStart),
     db.from('deals').select('value, status').eq('status', 'open'),
+    // Outgoing = human agent + bot (automations, flows, AI agent,
+    // broadcasts) — same definition the conversations chart uses.
+    // Counting only 'agent' showed 0 on days the team sent nothing
+    // by hand while automations sent dozens.
     db
       .from('messages')
       .select('id', { count: 'exact', head: true })
-      .eq('sender_type', 'agent')
+      .in('sender_type', ['agent', 'bot'])
       .gte('created_at', todayStart),
     db
       .from('messages')
       .select('id', { count: 'exact', head: true })
-      .eq('sender_type', 'agent')
+      .in('sender_type', ['agent', 'bot'])
       .gte('created_at', yesterdayStart)
       .lt('created_at', todayStart),
   ])
@@ -119,31 +126,108 @@ export async function loadRepurchaseMetrics(db: DB): Promise<RepurchaseMetrics> 
 
 // --- 2. Conversations over time ---------------------------------------
 
-export async function loadConversationsSeries(
-  db: DB,
-  rangeDays: number,
-): Promise<ConversationsSeriesPoint[]> {
-  const start = daysAgoStart(rangeDays - 1).toISOString()
-  const { data, error } = await db
-    .from('messages')
-    .select('created_at, sender_type')
-    .gte('created_at', start)
-    .order('created_at', { ascending: true })
-  if (error) throw error
+export interface MessageRow {
+  created_at: string
+  sender_type: string
+}
 
+/** Pure bucketing used by the pre-059 fallback (and unit tests). */
+export function bucketConversationsSeries(
+  rows: MessageRow[],
+  rangeDays: number,
+): ConversationsSeriesPoint[] {
   const keys = lastNDayKeys(rangeDays)
   const buckets = new Map<string, { incoming: number; outgoing: number }>()
   for (const k of keys) buckets.set(k, { incoming: 0, outgoing: 0 })
 
-  for (const row of (data ?? []) as { created_at: string; sender_type: string }[]) {
-    const key = localDayKey(row.created_at)
-    const bucket = buckets.get(key)
+  for (const row of rows) {
+    const bucket = buckets.get(localDayKey(row.created_at))
     if (!bucket) continue
     if (row.sender_type === 'customer') bucket.incoming += 1
     else bucket.outgoing += 1 // agent + bot both count as outgoing
   }
 
   return keys.map((day) => ({ day, ...(buckets.get(day) ?? { incoming: 0, outgoing: 0 }) }))
+}
+
+function browserTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo'
+  } catch {
+    return 'America/Sao_Paulo'
+  }
+}
+
+async function currentUserId(db: DB): Promise<string | null> {
+  const { data } = await db.auth.getUser()
+  return data.user?.id ?? null
+}
+
+/**
+ * Fetch every row of a messages query page by page. PostgREST caps
+ * a single response at 1000 rows, so anything aggregating raw
+ * messages client-side MUST page with .range() — the unpaginated
+ * version is what flatlined this chart.
+ */
+async function fetchAllMessageRows<T>(
+  buildQuery: () => {
+    range: (
+      from: number,
+      to: number,
+    ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
+  },
+): Promise<T[]> {
+  const PAGE = 1000
+  const all: T[] = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await buildQuery().range(from, from + PAGE - 1)
+    if (error) throw error
+    const rows = data ?? []
+    all.push(...rows)
+    if (rows.length < PAGE) return all
+  }
+}
+
+export async function loadConversationsSeries(
+  db: DB,
+  rangeDays: number,
+): Promise<ConversationsSeriesPoint[]> {
+  const uid = await currentUserId(db)
+  if (uid) {
+    const { data, error } = await db.rpc('dashboard_conversations_series', {
+      p_user_id: uid,
+      p_days: rangeDays,
+      p_tz: browserTimeZone(),
+    })
+    if (!error && Array.isArray(data)) {
+      const byDay = new Map(
+        (data as { day: string; incoming: number; outgoing: number }[]).map(
+          (r) => [r.day, r],
+        ),
+      )
+      // Re-seed from local day keys so the shape is identical to
+      // the fallback even if the RPC window and the browser clock
+      // disagree by a day at the edges.
+      return lastNDayKeys(rangeDays).map((day) => ({
+        day,
+        incoming: Number(byDay.get(day)?.incoming ?? 0),
+        outgoing: Number(byDay.get(day)?.outgoing ?? 0),
+      }))
+    }
+    // RPC missing (migration 059 not applied yet) or failed:
+    // fall through to the paginated raw fetch below.
+  }
+
+  const start = daysAgoStart(rangeDays - 1).toISOString()
+  const rows = await fetchAllMessageRows<MessageRow>(() =>
+    db
+      .from('messages')
+      .select('created_at, sender_type')
+      .gte('created_at', start)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true }),
+  )
+  return bucketConversationsSeries(rows, rangeDays)
 }
 
 // --- 3. Pipeline donut -------------------------------------------------
@@ -187,37 +271,24 @@ export async function loadPipelineDonut(db: DB): Promise<PipelineDonutData> {
 
 // --- 4. Response time by day of week ----------------------------------
 
-export async function loadResponseTime(db: DB): Promise<ResponseTimeSummary> {
-  // Pull the last 14 days of messages in one shot, then walk per
-  // conversation to find each "first inbound" → "first subsequent
-  // outbound" pair. 14 days gives us both "this week" + "last week"
-  // with enough overlap if the user opens the dashboard late on a
-  // Monday.
-  const fourteenDaysAgo = daysAgoStart(13).toISOString()
-  const { data, error } = await db
-    .from('messages')
-    .select('conversation_id, sender_type, created_at')
-    .gte('created_at', fourteenDaysAgo)
-    .order('conversation_id', { ascending: true })
-    .order('created_at', { ascending: true })
-  if (error) throw error
+export interface ResponseMessageRow extends MessageRow {
+  conversation_id: string
+}
 
-  const rows = (data ?? []) as {
-    conversation_id: string
-    sender_type: string
-    created_at: string
-  }[]
+export interface ResponseSample {
+  customerAt: Date
+  responseAt: Date
+}
 
-  // Group per conversation, pair unreplied customer messages with the
-  // next outbound message from the agent/bot. A single customer message
-  // can only count once (avoids inflating averages if the customer
-  // double-messages while the agent takes time to reply).
-  interface Sample {
-    customerAt: Date
-    responseAt: Date
-  }
-  const samples: Sample[] = []
-
+/**
+ * Pair each first unreplied customer message with the next
+ * agent/bot message in the same conversation. A customer burst
+ * counts once. Rows must be ordered by conversation, then time.
+ * Pure — used by the pre-059 fallback and unit tests; the RPC in
+ * migration 059 implements the same pairing in SQL.
+ */
+export function pairResponseSamples(rows: ResponseMessageRow[]): ResponseSample[] {
+  const samples: ResponseSample[] = []
   let currentConv = ''
   let pendingCustomer: Date | null = null
   for (const row of rows) {
@@ -233,14 +304,19 @@ export async function loadResponseTime(db: DB): Promise<ResponseTimeSummary> {
       pendingCustomer = null
     }
   }
+  return samples
+}
 
-  const now = new Date()
-  const thisWeekStart = daysAgoStart(mondayIndex(now))
-  const lastWeekStart = daysAgoStart(mondayIndex(now) + 7)
+/** Pure summary used by the pre-059 fallback (and unit tests). */
+export function summarizeResponseSamples(
+  samples: ResponseSample[],
+  now: Date = new Date(),
+): ResponseTimeSummary {
+  const thisWeekStart = startOfLocalDay(now)
+  thisWeekStart.setDate(thisWeekStart.getDate() - mondayIndex(now))
+  const lastWeekStart = new Date(thisWeekStart)
+  lastWeekStart.setDate(lastWeekStart.getDate() - 7)
 
-  // Per-day-of-week buckets, averaged over both weeks' worth of data
-  // so each bar has more samples to stand on. If a day has no samples
-  // its avgMinutes stays null and the chart renders the bar muted.
   const byDow = new Map<number, number[]>()
   for (let i = 0; i < 7; i++) byDow.set(i, [])
   const thisWeekMins: number[] = []
@@ -249,8 +325,7 @@ export async function loadResponseTime(db: DB): Promise<ResponseTimeSummary> {
   for (const s of samples) {
     const diffMin = (s.responseAt.getTime() - s.customerAt.getTime()) / 60_000
     if (diffMin < 0) continue
-    const dow = mondayIndex(s.customerAt)
-    byDow.get(dow)!.push(diffMin)
+    byDow.get(mondayIndex(s.customerAt))!.push(diffMin)
     if (s.customerAt >= thisWeekStart) {
       thisWeekMins.push(diffMin)
     } else if (s.customerAt >= lastWeekStart && s.customerAt < thisWeekStart) {
@@ -261,24 +336,59 @@ export async function loadResponseTime(db: DB): Promise<ResponseTimeSummary> {
   const avg = (arr: number[]) =>
     arr.length === 0 ? null : arr.reduce((a, b) => a + b, 0) / arr.length
 
-  const buckets: ResponseTimeBucket[] = Array.from({ length: 7 }, (_, dow) => {
-    const samples = byDow.get(dow) ?? []
-    return {
-      dow,
-      avgMinutes: avg(samples),
-      samples: samples.length,
-    }
-  })
-
-  // Silence unused-label warnings — keep the arrays explicitly named
-  // for readability above.
-  void DOW_SHORT_MON_FIRST
-
   return {
-    buckets,
+    buckets: Array.from({ length: 7 }, (_, dow) => {
+      const dowSamples = byDow.get(dow) ?? []
+      return { dow, avgMinutes: avg(dowSamples), samples: dowSamples.length }
+    }),
     thisWeekAvg: avg(thisWeekMins),
     lastWeekAvg: avg(lastWeekMins),
   }
+}
+
+interface ResponseTimeRpcResult {
+  buckets: { dow: number; avg_minutes: number | null; samples: number }[]
+  this_week_avg: number | null
+  last_week_avg: number | null
+}
+
+export async function loadResponseTime(db: DB): Promise<ResponseTimeSummary> {
+  const uid = await currentUserId(db)
+  if (uid) {
+    const { data, error } = await db.rpc('dashboard_response_time', {
+      p_user_id: uid,
+      p_tz: browserTimeZone(),
+    })
+    if (!error && data && Array.isArray((data as ResponseTimeRpcResult).buckets)) {
+      const rpc = data as ResponseTimeRpcResult
+      const byDow = new Map(rpc.buckets.map((b) => [b.dow, b]))
+      return {
+        buckets: Array.from({ length: 7 }, (_, dow) => ({
+          dow,
+          avgMinutes: byDow.get(dow)?.avg_minutes ?? null,
+          samples: Number(byDow.get(dow)?.samples ?? 0),
+        })),
+        thisWeekAvg: rpc.this_week_avg,
+        lastWeekAvg: rpc.last_week_avg,
+      }
+    }
+    // RPC missing (migration 059 not applied yet) or failed:
+    // fall through to the paginated raw fetch below.
+  }
+
+  // 14 days gives both "this week" + "last week" with enough
+  // overlap if the user opens the dashboard late on a Monday.
+  const fourteenDaysAgo = daysAgoStart(13).toISOString()
+  const rows = await fetchAllMessageRows<ResponseMessageRow>(() =>
+    db
+      .from('messages')
+      .select('conversation_id, sender_type, created_at')
+      .gte('created_at', fourteenDaysAgo)
+      .order('conversation_id', { ascending: true })
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true }),
+  )
+  return summarizeResponseSamples(pairResponseSamples(rows))
 }
 
 // --- 5. Activity feed --------------------------------------------------
