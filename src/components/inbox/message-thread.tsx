@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { memo, useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
@@ -37,7 +37,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Dialog,
   DialogContent,
@@ -53,6 +52,16 @@ import { MessageComposer } from "./message-composer";
 import { TemplatePicker } from "./template-picker";
 import { buildReplyPreview } from "./reply-quote";
 import { formatPhone } from "@/lib/contacts/phone";
+import {
+  MESSAGE_PAGE_SIZE,
+  cursorFromMessage,
+  messageCursorOrFilter,
+  splitMessagePage,
+} from "@/lib/inbox/thread-pages";
+
+/** Lean message select — only columns the bubble/thread read. */
+const MESSAGE_SELECT =
+  "id,conversation_id,sender_type,sender_id,content_type,content_text,media_url,template_name,message_id,status,created_at,reply_to_message_id,interactive_reply_id,template_buttons";
 import { toast } from "sonner";
 
 interface ReplyDraft {
@@ -72,7 +81,10 @@ interface MessageThreadProps {
   conversation: Conversation | null;
   contact: Contact | null;
   messages: Message[];
-  onMessagesLoaded: (messages: Message[]) => void;
+  onMessagesLoaded: (
+    messages: Message[],
+    meta?: { dropTempBefore?: number },
+  ) => void;
   onNewMessage: (message: Message) => void;
   onUpdateMessage: (id: string, updates: Partial<Message>) => void;
   onStatusChange: (conversationId: string, status: ConversationStatus) => void;
@@ -85,6 +97,12 @@ interface MessageThreadProps {
    * parent drops it from the list and clears the active selection.
    */
   onConversationRemoved?: (conversationId: string) => void;
+  /**
+   * Fired when an archive is undone, so the parent can fetch the row
+   * back into the paginated list by id (a first-page resync might
+   * not reach a deeper-page row). Falls back to onRefresh.
+   */
+  onConversationRestored?: (conversationId: string) => void;
   /**
    * On mobile, the thread is shown full-screen with the conversation list
    * hidden. This callback lets the page deselect the active conversation
@@ -155,7 +173,85 @@ const STATUS_OPTIONS: { label: string; value: ConversationStatus; color: string 
 const DOODLE_BG_CLASSES =
   "bg-slate-950 bg-[url('/inbox-doodle.svg')] bg-repeat";
 
-export function MessageThread({
+
+interface ThreadMessageProps {
+  message: Message;
+  /** Quoted parent when it is inside the loaded window. */
+  parentMessage: Message | null;
+  parentAuthorLabel: string;
+  reactions?: MessageReaction[];
+  currentUserId?: string;
+  onReply: (message: Message) => void;
+  onReact: (messageId: string, emoji: string) => void;
+  onTeach: (message: Message) => Promise<void>;
+}
+
+/**
+ * One memoised thread row (actions toolbar + bubble). All callbacks
+ * are stable and message objects keep identity across merges, so a
+ * realtime arrival re-renders only the new/changed rows instead of
+ * the whole loaded window.
+ */
+const ThreadMessage = memo(function ThreadMessage({
+  message,
+  parentMessage,
+  parentAuthorLabel,
+  reactions,
+  currentUserId,
+  onReply,
+  onReact,
+  onTeach,
+}: ThreadMessageProps) {
+  const reply = useMemo(
+    () =>
+      parentMessage
+        ? {
+            authorLabel: parentAuthorLabel,
+            preview: buildReplyPreview(parentMessage),
+          }
+        : null,
+    [parentMessage, parentAuthorLabel],
+  );
+
+  const handleReply = useCallback(() => onReply(message), [onReply, message]);
+  const handleReact = useCallback(
+    (emoji: string) => {
+      if (emoji) onReact(message.id, emoji);
+    },
+    [onReact, message.id],
+  );
+  const handlePillToggle = useCallback(
+    (emoji: string) => {
+      const own = reactions?.find(
+        (r) => r.actor_type === "agent" && r.actor_id === currentUserId,
+      );
+      onReact(message.id, own?.emoji === emoji ? "" : emoji);
+    },
+    [reactions, currentUserId, onReact, message.id],
+  );
+  const canTeach =
+    message.sender_type === "agent" || message.sender_type === "bot";
+  const handleTeach = useCallback(() => onTeach(message), [onTeach, message]);
+
+  return (
+    <MessageActions
+      message={message}
+      onReply={handleReply}
+      onReact={handleReact}
+      onTeach={canTeach ? handleTeach : undefined}
+    >
+      <MessageBubble
+        message={message}
+        reply={reply}
+        reactions={reactions}
+        currentUserId={currentUserId}
+        onToggleReaction={handlePillToggle}
+      />
+    </MessageActions>
+  );
+});
+
+export const MessageThread = memo(function MessageThread({
   conversation,
   contact,
   messages,
@@ -165,6 +261,7 @@ export function MessageThread({
   onStatusChange,
   onAssignChange,
   onConversationRemoved,
+  onConversationRestored,
   onBack,
   resyncToken = 0,
   onRefresh,
@@ -178,7 +275,6 @@ export function MessageThread({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [reactions, setReactions] = useState<MessageReaction[]>([]);
   // Purely visual spin state for the manual-refresh button. The actual
   // refetch is fire-and-forget through `onRefresh` (which bumps the
   // parent's resyncToken); the 700ms spin is just feedback so the click
@@ -202,6 +298,36 @@ export function MessageThread({
     }, 700);
   }, [isRefreshing, onRefresh]);
   const [replyTo, setReplyTo] = useState<ReplyDraft | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [threadRetry, setThreadRetry] = useState(0);
+  // Keyed by conversationId so switching threads never shows the
+  // previous thread's reactions / hasOlder / session seed, without
+  // reset effects.
+  const [reactionsState, setReactionsState] = useState<{
+    conversationId: string | null;
+    rows: MessageReaction[];
+  }>({ conversationId: null, rows: [] });
+  const [hasOlderState, setHasOlderState] = useState<{
+    conversationId: string | null;
+    value: boolean;
+  }>({ conversationId: null, value: false });
+  const [fetchErrorState, setFetchErrorState] = useState<{
+    conversationId: string | null;
+    message: string;
+  } | null>(null);
+  // Latest customer message from a dedicated 1-row query: with only
+  // the latest ~100 messages loaded, the 24h session timer and AI
+  // suggest must not depend on the loaded window.
+  const [lastCustomerSeed, setLastCustomerSeed] = useState<{
+    conversationId: string;
+    createdAt: string;
+    text: string | null;
+  } | null>(null);
+  const nearBottomRef = useRef(true);
+  const pendingPrependRef = useRef<{
+    scrollHeight: number;
+    scrollTop: number;
+  } | null>(null);
 
   // Profiles are bounded by RLS to rows the current user is allowed to
   // see — today that's just the current user, but the dropdown keeps the
@@ -226,31 +352,45 @@ export function MessageThread({
     };
   }, []);
 
-  // Last inbound customer message — fed to the AI suggest copilot.
-  // Memoised alongside sessionInfo because both derive from the same
-  // reversed-scan over messages and we don't want to compute twice.
-  const lastInboundText = useMemo(() => {
+  const conversationIdForSeed = conversation?.id;
+  const seed =
+    lastCustomerSeed && lastCustomerSeed.conversationId === conversationIdForSeed
+      ? lastCustomerSeed
+      : null;
+
+  // Latest customer message: max of the loaded window and the
+  // dedicated seed query (the window is only the latest ~100).
+  const lastCustomerInfo = useMemo(() => {
+    let latest: { createdAt: string; text: string | null } | null = seed
+      ? { createdAt: seed.createdAt, text: seed.text }
+      : null;
+    let latestText: { createdAt: string; text: string } | null =
+      seed?.text ? { createdAt: seed.createdAt, text: seed.text } : null;
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i];
-      if (m.sender_type === "customer" && m.content_text?.trim()) {
-        return m.content_text;
+      if (m.sender_type !== "customer") continue;
+      if (!latest || m.created_at > latest.createdAt) {
+        latest = { createdAt: m.created_at, text: m.content_text ?? null };
+      }
+      if (m.content_text?.trim()) {
+        if (!latestText || m.created_at > latestText.createdAt) {
+          latestText = { createdAt: m.created_at, text: m.content_text };
+        }
+        break;
       }
     }
-    return null;
-  }, [messages]);
+    return { latest, latestText: latestText?.text ?? null };
+  }, [messages, seed]);
+
+  const lastInboundText = lastCustomerInfo.latestText;
 
   // 24-hour session timer
   const sessionInfo = useMemo(() => {
-    if (!messages.length) return { expired: false, remaining: "" };
+    if (!messages.length && !seed) return { expired: false, remaining: "" };
+    const lastCustomer = lastCustomerInfo.latest;
+    if (!lastCustomer) return { expired: true, remaining: t("inbox.noCustomerMessages") };
 
-    // Find last customer message
-    const lastCustomerMsg = [...messages]
-      .reverse()
-      .find((m) => m.sender_type === "customer");
-
-    if (!lastCustomerMsg) return { expired: true, remaining: t("inbox.noCustomerMessages") };
-
-    const hoursSince = differenceInHours(new Date(), new Date(lastCustomerMsg.created_at));
+    const hoursSince = differenceInHours(new Date(), new Date(lastCustomer.createdAt));
     const expired = hoursSince >= 24;
 
     if (expired) {
@@ -264,7 +404,7 @@ export function MessageThread({
         : t("inbox.remainingMinutes").replace("{minutes}", String(Math.floor(hoursLeft * 60)));
 
     return { expired, remaining };
-  }, [messages, t]);
+  }, [messages.length, seed, lastCustomerInfo, t]);
 
   // Store latest callback in a ref so fetchMessages doesn't need to
   // depend on `onMessagesLoaded` — otherwise parent re-renders cause
@@ -281,31 +421,141 @@ export function MessageThread({
   const conversationId = conversation?.id;
   const hasUnread = (conversation?.unread_count ?? 0) > 0;
 
-  // Fetch messages whenever the selected conversation changes. Kept
-  // separate from the unread-reset effect so that incoming messages
-  // arriving while the thread is open don't trigger a full refetch —
-  // they only flip hasUnread, which only the reset effect listens to.
+  const conversationIdRef = useRef<string | undefined>(conversationId);
+  const messagesRef = useRef<Message[]>(messages);
+  const contactIdRef = useRef<string | null>(contact?.id ?? null);
+  const userIdRef = useRef<string | undefined>(user?.id);
+  useEffect(() => {
+    conversationIdRef.current = conversationId;
+    messagesRef.current = messages;
+    contactIdRef.current = contact?.id ?? null;
+    userIdRef.current = user?.id;
+  });
+
+  const reactions = useMemo(
+    () =>
+      reactionsState.conversationId === conversationId
+        ? reactionsState.rows
+        : [],
+    [reactionsState, conversationId],
+  );
+  const hasOlder =
+    hasOlderState.conversationId === conversationId && hasOlderState.value;
+  const fetchError =
+    fetchErrorState && fetchErrorState.conversationId === conversationId
+      ? fetchErrorState.message
+      : null;
+
+  const setReactions = useCallback(
+    (
+      updater:
+        | MessageReaction[]
+        | ((prev: MessageReaction[]) => MessageReaction[]),
+    ) => {
+      setReactionsState((prevState) => {
+        const prevRows =
+          prevState.conversationId === conversationIdRef.current
+            ? prevState.rows
+            : [];
+        const rows =
+          typeof updater === "function" ? updater(prevRows) : updater;
+        return {
+          conversationId: conversationIdRef.current ?? null,
+          rows,
+        };
+      });
+    },
+    [],
+  );
+
+  // Reactions for a batch of message ids (initial page, older page,
+  // resync). Scoped to the loaded window instead of the whole
+  // conversation history; optimistic temp rows survive the merge.
+  const fetchReactionsFor = useCallback(
+    async (messageIds: string[], forConversationId: string) => {
+      if (messageIds.length === 0) return;
+      const supabase = createClient();
+      const { data, error } = await supabase
+        .from("message_reactions")
+        .select(
+          "id,message_id,conversation_id,actor_type,actor_id,emoji,created_at",
+        )
+        .in("message_id", messageIds);
+      if (error) {
+        console.error("Failed to fetch reactions:", error);
+        return;
+      }
+      if (conversationIdRef.current !== forConversationId) return;
+      const idSet = new Set(messageIds);
+      const fetched = (data as MessageReaction[]) ?? [];
+      setReactions((prev) => [
+        ...prev.filter(
+          (r) => r.id.startsWith("temp-") || !idSet.has(r.message_id),
+        ),
+        ...fetched,
+      ]);
+    },
+    [setReactions],
+  );
+
+  // Fetch the LATEST page of messages whenever the selected
+  // conversation changes (and on resync). The old ascending select
+  // was silently capped by PostgREST at the OLDEST 1000 messages, so
+  // long threads never showed their end. Older pages load on demand
+  // via loadOlder's keyset cursor. Resync merges the latest page
+  // into the loaded window instead of replacing it, so pages the
+  // operator already loaded (and their scroll position) survive.
   useEffect(() => {
     if (!conversationId) return;
 
     const supabase = createClient();
     let cancelled = false;
+    const fetchStart = Date.now();
 
     (async () => {
-      setLoading(true);
+      // Skeleton only when there is nothing to show; a resync over a
+      // loaded thread must not blank it.
+      if (messagesRef.current.length === 0) setLoading(true);
 
       const { data, error } = await supabase
         .from("messages")
-        .select("*")
+        .select(MESSAGE_SELECT)
         .eq("conversation_id", conversationId)
-        .order("created_at", { ascending: true });
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(MESSAGE_PAGE_SIZE + 1);
 
       if (cancelled) return;
 
       if (error) {
         console.error("Failed to fetch messages:", error);
+        setFetchErrorState({
+          conversationId,
+          message: "Não foi possível carregar as mensagens.",
+        });
       } else {
-        onMessagesLoadedRef.current(data ?? []);
+        setFetchErrorState(null);
+        const { messages: page, hasOlder: older } = splitMessagePage(
+          (data ?? []) as Message[],
+        );
+        // Only trust this page's hasOlder when it reaches back to
+        // (or past) the oldest loaded message; on a resync over
+        // already-loaded older pages, keep the deeper answer.
+        const oldestLoaded = messagesRef.current.find(
+          (m) => !m.id.startsWith("temp-"),
+        );
+        if (
+          page.length === 0 ||
+          !oldestLoaded ||
+          page[0].created_at <= oldestLoaded.created_at
+        ) {
+          setHasOlderState({ conversationId, value: older });
+        }
+        onMessagesLoadedRef.current(page, { dropTempBefore: fetchStart });
+        void fetchReactionsFor(
+          page.map((m) => m.id),
+          conversationId,
+        );
       }
 
       if (!cancelled) setLoading(false);
@@ -314,41 +564,92 @@ export function MessageThread({
     return () => {
       cancelled = true;
     };
-    // `resyncToken` is included so the parent can force a refetch when
-    // the realtime channel reconnects or the tab regains focus —
-    // realtime is best-effort and any message events sent while the WS
-    // was disconnected or throttled are otherwise lost.
-  }, [conversationId, resyncToken]);
+    // `resyncToken` forces a latest-page merge after a long absence /
+    // reconnect / manual refresh; `threadRetry` is the error retry.
+  }, [conversationId, resyncToken, threadRetry, fetchReactionsFor]);
 
-  // Reactions fetch — pulls the current state from the DB. Kept separate
-  // from the channel subscription below so a `resyncToken` bump just
-  // refetches the rows without also tearing down and rebuilding the
-  // realtime channel.
+  // Latest-customer-message seed for the session timer / AI suggest
+  // (1 row, independent of the loaded window).
   useEffect(() => {
-    if (!conversationId) {
-      setReactions([]);
-      return;
-    }
-    const supabase = createClient();
+    if (!conversationId) return;
     let cancelled = false;
-
-    (async () => {
-      const { data, error } = await supabase
-        .from("message_reactions")
-        .select("*")
-        .eq("conversation_id", conversationId);
-      if (cancelled) return;
-      if (error) {
-        console.error("Failed to fetch reactions:", error);
-        return;
-      }
-      setReactions((data as MessageReaction[]) ?? []);
-    })();
-
+    const supabase = createClient();
+    supabase
+      .from("messages")
+      .select("created_at,content_text")
+      .eq("conversation_id", conversationId)
+      .eq("sender_type", "customer")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (cancelled || error || !data) return;
+        setLastCustomerSeed({
+          conversationId,
+          createdAt: data.created_at as string,
+          text: (data.content_text as string | null) ?? null,
+        });
+      });
     return () => {
       cancelled = true;
     };
   }, [conversationId, resyncToken]);
+
+  /** Load the page before the oldest loaded message (keyset cursor). */
+  const loadOlder = useCallback(async () => {
+    if (!conversationId || loadingOlder) return;
+    const oldest = messagesRef.current.find(
+      (m) => !m.id.startsWith("temp-"),
+    );
+    if (!oldest) return;
+    const cursorOr = messageCursorOrFilter(cursorFromMessage(oldest));
+    if (!cursorOr) return;
+
+    setLoadingOlder(true);
+    // Remember scroll geometry so the prepend does not move the
+    // content under the operator's eyes (restored in the scroll
+    // effect after the new page renders).
+    const el = scrollRef.current;
+    if (el) {
+      pendingPrependRef.current = {
+        scrollHeight: el.scrollHeight,
+        scrollTop: el.scrollTop,
+      };
+    }
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase
+        .from("messages")
+        .select(MESSAGE_SELECT)
+        .eq("conversation_id", conversationId)
+        .or(cursorOr)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(MESSAGE_PAGE_SIZE + 1);
+      if (conversationIdRef.current !== conversationId) return;
+      if (error) {
+        console.error("Failed to fetch older messages:", error);
+        toast.error("Não foi possível carregar mensagens anteriores.");
+        pendingPrependRef.current = null;
+        return;
+      }
+      const { messages: page, hasOlder: older } = splitMessagePage(
+        (data ?? []) as Message[],
+      );
+      setHasOlderState({ conversationId, value: older });
+      if (page.length === 0) {
+        pendingPrependRef.current = null;
+        return;
+      }
+      onMessagesLoadedRef.current(page);
+      void fetchReactionsFor(
+        page.map((m) => m.id),
+        conversationId,
+      );
+    } finally {
+      setLoadingOlder(false);
+    }
+  }, [conversationId, loadingOlder, fetchReactionsFor]);
 
   // Reactions realtime subscription per conversation. Subscribing here
   // (not at the page level) keeps the channel scoped to the visible
@@ -421,7 +722,7 @@ export function MessageThread({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [conversationId]);
+  }, [conversationId, setReactions]);
 
   // Clear any in-progress reply draft when the active conversation changes —
   // a quote pulled from conversation A shouldn't bleed into conversation B.
@@ -450,13 +751,55 @@ export function MessageThread({
       });
   }, [conversationId, hasUnread]);
 
-  // Auto-scroll to bottom on new messages
+  // Scroll policy: open at the bottom; follow new messages only when
+  // already near the bottom (or when we just sent one); restore the
+  // exact position after prepending an older page. The old
+  // always-scroll-to-bottom yanked the operator out of history on
+  // every realtime arrival.
+  const prevMessagesRef = useRef<{
+    conversationId?: string;
+    length: number;
+    firstId?: string;
+  }>({ length: 0 });
   useEffect(() => {
-    if (scrollRef.current) {
-      const el = scrollRef.current;
-      el.scrollTop = el.scrollHeight;
+    const el = scrollRef.current;
+    const prev = prevMessagesRef.current;
+    const firstId = messages[0]?.id;
+    prevMessagesRef.current = {
+      conversationId,
+      length: messages.length,
+      firstId,
+    };
+    if (!el || messages.length === 0) return;
+    if (pendingPrependRef.current) {
+      const { scrollHeight, scrollTop } = pendingPrependRef.current;
+      pendingPrependRef.current = null;
+      el.scrollTop = scrollTop + (el.scrollHeight - scrollHeight);
+      return;
     }
-  }, [messages]);
+    const last = messages[messages.length - 1];
+    const isNewConversation = prev.conversationId !== conversationId;
+    const appended =
+      prev.length > 0 &&
+      messages.length > prev.length &&
+      prev.firstId === firstId;
+    if (
+      isNewConversation ||
+      prev.length === 0 ||
+      nearBottomRef.current ||
+      (appended && last.id.startsWith("temp-"))
+    ) {
+      el.scrollTop = el.scrollHeight;
+      nearBottomRef.current = true;
+    }
+  }, [messages, conversationId]);
+
+  const handleThreadScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    nearBottomRef.current =
+      el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+  }, []);
 
   const handleSendMedia = useCallback(
     async (file: File, caption?: string) => {
@@ -526,7 +869,7 @@ export function MessageThread({
         URL.revokeObjectURL(objectUrl);
       }
     },
-    [conversation, onNewMessage, onUpdateMessage],
+    [conversation, onNewMessage, onUpdateMessage, t],
   );
 
   const handleSend = useCallback(
@@ -583,7 +926,7 @@ export function MessageThread({
         onUpdateMessage(tempId, { status: "failed" });
       }
     },
-    [conversation, onNewMessage, onUpdateMessage]
+    [conversation, onNewMessage, onUpdateMessage, t]
   );
 
   const applyStatus = useCallback(
@@ -644,14 +987,20 @@ export function MessageThread({
               .from("conversations")
               .update({ archived_at: null })
               .eq("id", archivedId);
-            // Parent dropped it from the list; resync brings it back.
-            onRefresh?.();
+            // Parent dropped it from the loaded list window; fetch
+            // it back by id (a first-page resync might not reach a
+            // deeper-page row).
+            if (onConversationRestored) {
+              onConversationRestored(archivedId);
+            } else {
+              onRefresh?.();
+            }
           })();
         },
       },
     });
     onConversationRemoved?.(conversation.id);
-  }, [conversation, onConversationRemoved, onRefresh, t]);
+  }, [conversation, onConversationRemoved, onConversationRestored, onRefresh, t]);
 
   const handleDelete = useCallback(async () => {
     if (!conversation) return;
@@ -727,7 +1076,7 @@ export function MessageThread({
         onUpdateMessage(tempId, { status: "failed" });
       }
     },
-    [conversation, onNewMessage, onUpdateMessage],
+    [conversation, onNewMessage, onUpdateMessage, t],
   );
 
   // Build a quick id → Message map so reply quotes can be rendered without
@@ -779,7 +1128,7 @@ export function MessageThread({
   // function dependency-free w.r.t. the reaction list.
   const postReaction = useCallback(
     async (messageId: string, emoji: string) => {
-      if (!user?.id || !conversation) {
+      if (!userIdRef.current || !conversationIdRef.current) {
         console.warn("[reactions] missing user or conversation");
         return;
       }
@@ -788,8 +1137,8 @@ export function MessageThread({
         return;
       }
 
-      const convId = conversation.id;
-      const userId = user.id;
+      const convId = conversationIdRef.current;
+      const userId = userIdRef.current;
       let snapshot: MessageReaction[] = [];
 
       // Functional updater — captures the freshest reactions list, never a
@@ -834,8 +1183,75 @@ export function MessageThread({
         setReactions(snapshot);
       }
     },
-    [conversation, user?.id],
+    [t, setReactions],
   );
+
+  const handleReact = useCallback(
+    (messageId: string, emoji: string) => {
+      void postReaction(messageId, emoji);
+    },
+    [postReaction],
+  );
+
+  // "Teach AI" for an agent/bot reply: find the most recent customer
+  // message before it in the loaded window and enqueue the pair.
+  const handleTeach = useCallback(
+    async (msg: Message) => {
+      const loaded = messagesRef.current;
+      const idx = loaded.findIndex((m) => m.id === msg.id);
+      if (idx < 0) return;
+      let q: string | null = null;
+      for (let i = idx - 1; i >= 0; i--) {
+        const candidate = loaded[i];
+        if (
+          candidate.sender_type === "customer" &&
+          candidate.content_text?.trim()
+        ) {
+          q = candidate.content_text;
+          break;
+        }
+      }
+      if (!q) {
+        toast.error(t("inbox.aiLearn.noCustomerMsg"));
+        return;
+      }
+      const answer = msg.content_text?.trim();
+      if (!answer) {
+        toast.error(t("inbox.aiLearn.noAgentText"));
+        return;
+      }
+      try {
+        const resp = await fetch("/api/ai/learning-queue/extract", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            customer_question: q,
+            human_reply: answer,
+            contact_id: contactIdRef.current,
+          }),
+        });
+        const data = await resp.json();
+        if (resp.status === 409) {
+          toast.error(t("inbox.aiLearn.notConfigured"));
+          return;
+        }
+        if (!resp.ok) {
+          toast.error(data.error ?? t("common.error"));
+          return;
+        }
+        if (data.enqueued) {
+          toast.success(t("inbox.aiLearn.enqueued"));
+        } else {
+          toast.info(t("inbox.aiLearn.skipped"));
+        }
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : t("common.error"));
+      }
+    },
+    [t],
+  );
+
+  const handleClearReply = useCallback(() => setReplyTo(null), []);
 
   const handleAssignChange = useCallback(
     async (agentId: string | null) => {
@@ -873,7 +1289,7 @@ export function MessageThread({
         },
       });
     },
-    [conversation, onAssignChange],
+    [conversation, onAssignChange, t],
   );
 
   // Empty state — same WhatsApp-style doodle background as the active
@@ -1127,8 +1543,12 @@ export function MessageThread({
       </div>
 
       {/* Messages Area */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4">
-        {loading ? (
+      <div
+        ref={scrollRef}
+        onScroll={handleThreadScroll}
+        className="flex-1 overflow-y-auto px-4 py-4"
+      >
+        {loading && messages.length === 0 ? (
           <div className="space-y-3 py-4" aria-busy="true" aria-label="Carregando mensagens">
             {["w-1/2", "w-2/5 ml-auto", "w-3/5", "w-1/3 ml-auto"].map((w, i) => (
               <div
@@ -1140,13 +1560,44 @@ export function MessageThread({
           </div>
         ) : messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12">
-            <p className="text-sm text-slate-500">{t("inbox.noMessages")}</p>
-            <p className="text-xs text-slate-600">
-              {t("inbox.sendTemplateToStart")}
-            </p>
+            {fetchError ? (
+              <>
+                <p className="text-sm text-slate-400">{fetchError}</p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setThreadRetry((n) => n + 1)}
+                  className="mt-3 min-h-9 border-slate-700 text-slate-300 hover:bg-slate-800"
+                >
+                  Tentar de novo
+                </Button>
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-slate-500">{t("inbox.noMessages")}</p>
+                <p className="text-xs text-slate-600">
+                  {t("inbox.sendTemplateToStart")}
+                </p>
+              </>
+            )}
           </div>
         ) : (
           <div className="space-y-4">
+            {hasOlder && (
+              <div className="flex justify-center">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void loadOlder()}
+                  disabled={loadingOlder}
+                  className="min-h-9 border-slate-700 text-slate-300 hover:bg-slate-800"
+                >
+                  {loadingOlder
+                    ? "Carregando…"
+                    : "Carregar mensagens anteriores"}
+                </Button>
+              </div>
+            )}
             {messageGroups.map((group) => (
               <div key={group.date}>
                 {/* Date separator */}
@@ -1159,118 +1610,22 @@ export function MessageThread({
                 <div className="space-y-2">
                   {group.messages.map((msg) => {
                     const parent = msg.reply_to_message_id
-                      ? messagesById.get(msg.reply_to_message_id)
+                      ? (messagesById.get(msg.reply_to_message_id) ?? null)
                       : null;
-                    const reply = parent
-                      ? {
-                          authorLabel: authorLabelFor(parent),
-                          preview: buildReplyPreview(parent),
-                        }
-                      : null;
-                    const msgReactions = reactionsByMessageId.get(msg.id);
-                    // Toggle is computed at the call site — `msgReactions`
-                    // and `user?.id` are already in scope, no extra hook.
-                    const handlePillToggle = (emoji: string) => {
-                      const own = msgReactions?.find(
-                        (r) =>
-                          r.actor_type === "agent" &&
-                          r.actor_id === user?.id,
-                      );
-                      const next = own?.emoji === emoji ? "" : emoji;
-                      void postReaction(msg.id, next);
-                    };
-                    const handleTeach =
-                      msg.sender_type === "agent" || msg.sender_type === "bot"
-                        ? async () => {
-                            // Find the most recent customer message BEFORE this
-                            // agent reply, scanning backwards from the reply
-                            // index. We capture the index by id rather than
-                            // by position because realtime updates can
-                            // splice rows in.
-                            const idx = messages.findIndex(
-                              (m) => m.id === msg.id,
-                            );
-                            if (idx < 0) return;
-                            let q: string | null = null;
-                            for (let i = idx - 1; i >= 0; i--) {
-                              const candidate = messages[i];
-                              if (
-                                candidate.sender_type === "customer" &&
-                                candidate.content_text?.trim()
-                              ) {
-                                q = candidate.content_text;
-                                break;
-                              }
-                            }
-                            if (!q) {
-                              toast.error(t("inbox.aiLearn.noCustomerMsg"));
-                              return;
-                            }
-                            const answer = msg.content_text?.trim();
-                            if (!answer) {
-                              toast.error(t("inbox.aiLearn.noAgentText"));
-                              return;
-                            }
-                            try {
-                              const resp = await fetch(
-                                "/api/ai/learning-queue/extract",
-                                {
-                                  method: "POST",
-                                  headers: {
-                                    "Content-Type": "application/json",
-                                  },
-                                  body: JSON.stringify({
-                                    customer_question: q,
-                                    human_reply: answer,
-                                    contact_id: contact?.id ?? null,
-                                  }),
-                                },
-                              );
-                              const data = await resp.json();
-                              if (resp.status === 409) {
-                                toast.error(
-                                  t("inbox.aiLearn.notConfigured"),
-                                );
-                                return;
-                              }
-                              if (!resp.ok) {
-                                toast.error(
-                                  data.error ?? t("common.error"),
-                                );
-                                return;
-                              }
-                              if (data.enqueued) {
-                                toast.success(t("inbox.aiLearn.enqueued"));
-                              } else {
-                                toast.info(t("inbox.aiLearn.skipped"));
-                              }
-                            } catch (e) {
-                              toast.error(
-                                e instanceof Error
-                                  ? e.message
-                                  : t("common.error"),
-                              );
-                            }
-                          }
-                        : undefined;
                     return (
-                      <MessageActions
+                      <ThreadMessage
                         key={msg.id}
                         message={msg}
-                        onReply={() => handleStartReply(msg)}
-                        onReact={(emoji) => {
-                          if (emoji) void postReaction(msg.id, emoji);
-                        }}
+                        parentMessage={parent}
+                        parentAuthorLabel={
+                          parent ? authorLabelFor(parent) : ""
+                        }
+                        reactions={reactionsByMessageId.get(msg.id)}
+                        currentUserId={user?.id}
+                        onReply={handleStartReply}
+                        onReact={handleReact}
                         onTeach={handleTeach}
-                      >
-                        <MessageBubble
-                          message={msg}
-                          reply={reply}
-                          reactions={msgReactions}
-                          currentUserId={user?.id}
-                          onToggleReaction={handlePillToggle}
-                        />
-                      </MessageActions>
+                      />
                     );
                   })}
                 </div>
@@ -1289,7 +1644,7 @@ export function MessageThread({
         onSendMedia={handleSendMedia}
         onOpenTemplates={handleOpenTemplates}
         replyTo={replyTo}
-        onClearReply={() => setReplyTo(null)}
+        onClearReply={handleClearReply}
         lastInboundText={lastInboundText}
         contactId={contact?.id ?? null}
       />
@@ -1327,4 +1682,4 @@ export function MessageThread({
       </Dialog>
     </div>
   );
-}
+});

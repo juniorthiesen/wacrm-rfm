@@ -1,39 +1,52 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { memo, useCallback, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import type { Conversation, ConversationStatus } from "@/types";
-import { Search, Mail, MailOpen, Megaphone, CircleDot, Clock3, CheckCircle2, SearchX, Inbox } from "lucide-react";
+import { Search, Mail, MailOpen, Megaphone, CircleDot, Clock3, CheckCircle2, SearchX, Inbox, Loader2 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR, enUS } from "date-fns/locale";
 import { useTranslation } from "@/hooks/use-translation";
 import { useTotalUnread } from "@/hooks/use-total-unread";
+import type { ConversationCounts } from "@/hooks/use-conversation-list";
 import { friendlyMessagePreview } from "@/lib/inbox/preview";
 import { formatNumber } from "@/lib/format";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
+/**
+ * Presentational conversation list. Data, filters, keyset pagination
+ * and counters live in useConversationList; this component renders
+ * the loaded window (~50 rows per page, infinite scroll) and reports
+ * intent up. It used to download the entire inbox and filter in the
+ * browser — see lib/inbox/conversation-pages.ts.
+ */
 interface ConversationListProps {
+  items: Conversation[];
+  counts: ConversationCounts | null;
+  loading: boolean;
+  loadingMore: boolean;
+  hasMore: boolean;
+  error: string | null;
+  onRetry: () => void;
+  onLoadMore: () => void;
   activeConversationId: string | null;
   onSelect: (conversation: Conversation) => void;
-  conversations: Conversation[];
-  onConversationsLoaded: (conversations: Conversation[]) => void;
   /**
    * Flip a conversation's unread badge on/off from the list, without
-   * opening the thread. The parent owns this (rather than a local DB
-   * write here) because marking the currently-active conversation
-   * unread also needs to deselect it — MessageThread's read-reset
-   * effect would otherwise zero the badge back out immediately.
+   * opening the thread. The parent owns this because marking the
+   * currently-active conversation unread also needs to deselect it.
    */
   onToggleUnread: (conversation: Conversation) => void;
-  /**
-   * Increment to force the fetch effect below to refire. The parent
-   * bumps this on realtime reconnect / tab visibility → visible so the
-   * list catches up on any events sent while the WS was disconnected
-   * or the tab was throttled. Optional so existing callers keep working.
-   */
-  resyncToken?: number;
+  statusFilter: ConversationStatus | "all";
+  onStatusFilterChange: (status: ConversationStatus | "all") => void;
+  unreadOnly: boolean;
+  onToggleUnreadOnly: () => void;
+  showCampaigns: boolean;
+  onToggleShowCampaigns: () => void;
+  search: string;
+  onSearchChange: (value: string) => void;
+  onClearFilters: () => void;
 }
 
 // Status is never color-only (F10): each state has its own icon shape
@@ -54,170 +67,58 @@ const FILTER_OPTIONS: { label: string; value: ConversationStatus | "all" }[] = [
   { label: "Closed", value: "closed" },
 ];
 
-export function ConversationList({
+export const ConversationList = memo(function ConversationList({
+  items,
+  counts,
+  loading,
+  loadingMore,
+  hasMore,
+  error,
+  onRetry,
+  onLoadMore,
   activeConversationId,
   onSelect,
-  conversations,
-  onConversationsLoaded,
   onToggleUnread,
-  resyncToken = 0,
+  statusFilter,
+  onStatusFilterChange,
+  unreadOnly,
+  onToggleUnreadOnly,
+  showCampaigns,
+  onToggleShowCampaigns,
+  search,
+  onSearchChange,
+  onClearFilters,
 }: ConversationListProps) {
-  const { locale, t } = useTranslation();
-  const dateLocale = locale === "pt-BR" ? ptBR : enUS;
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<ConversationStatus | "all">("all");
-  // Orthogonal to `filter` (status) — a broadcast blast can drop dozens of
-  // template replies into "Open" at once, burying the threads that still
-  // need a first read. Combines with both the status filter and search.
-  const [unreadOnly, setUnreadOnly] = useState(false);
-  // A broadcast blast bumps last_message_at for every recipient even
-  // though nobody replied, burying real conversations under hundreds of
-  // one-way campaign sends. Hidden by default; toggle reveals them.
-  // Conversations manually flagged unread (see onToggleUnread) stay
-  // visible regardless — that's an explicit signal to keep an eye on it.
-  const [showCampaigns, setShowCampaigns] = useState(false);
-  const [loading, setLoading] = useState(true);
-
-  // Keep the latest callback in a ref so the fetch effect below can
-  // have a stable, empty-dep identity. Previously the fetch useCallback
-  // depended on `onConversationsLoaded`, which depends on the parent's
-  // `deepLinkConvId` — so every URL change (including one the parent
-  // triggered via router.replace after a click) caused a fresh
-  // conversations fetch. That extra refetch was the trigger for the
-  // deep-link auto-select running a second time and wiping the active
-  // thread's messages.
-  // Mutation lives in an effect (not render) per React 19's refs rule;
-  // the fetch runs once on mount so it's fine to read the slightly
-  // older value — the very next render updates the ref for any
-  // subsequent async completion.
-  const onConversationsLoadedRef = useRef(onConversationsLoaded);
-  useEffect(() => {
-    onConversationsLoadedRef.current = onConversationsLoaded;
-  });
-
-  useEffect(() => {
-    const supabase = createClient();
-    let cancelled = false;
-
-    (async () => {
-      // Page through ALL non-archived conversations. A single select is
-      // silently capped by PostgREST (1000 rows by default), which made
-      // chip counts describe only the loaded slice — e.g. "Todos 77" +
-      // "Campanhas 923" = exactly the 1000-row cap, with older unread
-      // threads invisible to the counts and the unread filter.
-      const PAGE_SIZE = 1000;
-      const all: Conversation[] = [];
-      let error: { message: string; details: string; hint: string; code: string } | null =
-        null;
-      for (let from = 0; ; from += PAGE_SIZE) {
-        const { data, error: pageError } = await supabase
-          .from("conversations")
-          .select("*, contact:contacts(*)")
-          // Hide archived threads from the default list; an inbound
-          // message clears archived_at (webhook) so they resurface.
-          .is("archived_at", null)
-          .order("last_message_at", { ascending: false })
-          .range(from, from + PAGE_SIZE - 1);
-        if (cancelled) return;
-        if (pageError) {
-          error = pageError;
-          break;
-        }
-        all.push(...((data ?? []) as Conversation[]));
-        if (!data || data.length < PAGE_SIZE) break;
-      }
-
-      if (error) {
-        // Supabase errors have non-enumerable properties — log fields explicitly
-        console.error("Failed to fetch conversations:", {
-          message: error.message,
-          details: error.details,
-          hint: error.hint,
-          code: error.code,
-        });
-        setLoading(false);
-        return;
-      }
-
-      onConversationsLoadedRef.current(all);
-      setLoading(false);
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-    // `resyncToken` is included so the parent can force a refetch when
-    // the realtime channel reconnects or the tab regains focus — catches
-    // up on any events sent while the WS was disconnected or throttled.
-  }, [resyncToken]);
-
-  // Same hook/scope as the sidebar badge (non-archived, unread > 0),
-  // so chip and badge can never diverge again.
+  const { t } = useTranslation();
+  // Same single source as the sidebar badge (TotalUnreadProvider),
+  // so chip and badge can never diverge.
   const unreadCount = useTotalUnread();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
 
-  // A conversation is "campaign noise" when the bot sent the last message
-  // and nobody has flagged it back to attention (unread_count > 0 — either
-  // a genuine reply that hasn't reset it yet, or a manual mark-as-unread).
-  const isCampaignNoise = useCallback(
-    (c: Conversation) => c.last_message_sender_type === "bot" && c.unread_count === 0,
-    [],
-  );
+  // Infinite scroll: fetch the next keyset page as the sentinel
+  // approaches. The explicit "Carregar mais" button below is the
+  // accessible fallback (and covers IO-less environments).
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    const root = scrollRef.current;
+    // Never auto-retry after a failed page fetch: the sentinel stays
+    // intersecting and would hammer the API. The footer button is
+    // the manual retry path.
+    if (!sentinel || !root || !hasMore || error) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) onLoadMore();
+      },
+      { root, rootMargin: "400px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMore, onLoadMore, items.length, error]);
 
-  const hiddenCampaignCount = useMemo(
-    () => conversations.filter(isCampaignNoise).length,
-    [conversations, isCampaignNoise],
-  );
-
-  const filtered = useMemo(() => {
-    let result = conversations;
-
-    if (filter !== "all") {
-      result = result.filter((c) => c.status === filter);
-    }
-
-    if (unreadOnly) {
-      result = result.filter((c) => c.unread_count > 0);
-    }
-
-    if (!showCampaigns) {
-      result = result.filter((c) => !isCampaignNoise(c));
-    }
-
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      result = result.filter((c) => {
-        const name = c.contact?.name?.toLowerCase() ?? "";
-        const phone = c.contact?.phone?.toLowerCase() ?? "";
-        const lastMsg = c.last_message_text?.toLowerCase() ?? "";
-        return name.includes(q) || phone.includes(q) || lastMsg.includes(q);
-      });
-    }
-
-    // Most recent activity first; conversations with no message yet
-    // (null last_message_at) sink to the bottom. The initial query
-    // orders this way already, but realtime updates from the parent can
-    // arrive out of order, so re-sort here on every render.
-    return [...result].sort((a, b) => {
-      const ta = a.last_message_at ? new Date(a.last_message_at).getTime() : 0;
-      const tb = b.last_message_at ? new Date(b.last_message_at).getTime() : 0;
-      return tb - ta;
-    });
-  }, [conversations, filter, unreadOnly, showCampaigns, isCampaignNoise, search]);
-
-  const statusCounts = useMemo(() => {
-    const visible = showCampaigns
-      ? conversations
-      : conversations.filter((c) => !isCampaignNoise(c));
-    return {
-      all: visible.length,
-      open: visible.filter((c) => c.status === "open").length,
-      pending: visible.filter((c) => c.status === "pending").length,
-      closed: visible.filter((c) => c.status === "closed").length,
-    } satisfies Record<ConversationStatus | "all", number>;
-  }, [conversations, showCampaigns, isCampaignNoise]);
-
-  // j/k moves through the visible list (F26). Ignored while typing in
-  // any field or when a modifier is held (Cmd+K etc. belong elsewhere).
+  // j/k moves through the loaded window (F26). Ignored while typing
+  // in any field or when a modifier is held. Reaching the end of the
+  // loaded window pulls the next page in.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -232,47 +133,50 @@ export function ConversationList({
       ) {
         return;
       }
-      if (filtered.length === 0) return;
+      if (items.length === 0) return;
       e.preventDefault();
-      const idx = filtered.findIndex((c) => c.id === activeConversationId);
+      const idx = items.findIndex((c) => c.id === activeConversationId);
+      if (e.key === "j" && idx === items.length - 1 && hasMore) {
+        onLoadMore();
+        return;
+      }
       const next =
         e.key === "j"
-          ? filtered[Math.min(idx + 1, filtered.length - 1)]
-          : filtered[Math.max(idx - 1, 0)];
+          ? items[Math.min(idx + 1, items.length - 1)]
+          : items[Math.max(idx - 1, 0)];
       if (next && next.id !== activeConversationId) onSelect(next);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [filtered, activeConversationId, onSelect]);
-
-  const clearFilters = useCallback(() => {
-    setSearch("");
-    setFilter("all");
-    setUnreadOnly(false);
-  }, []);
+  }, [items, activeConversationId, onSelect, hasMore, onLoadMore]);
 
   const handleSearchChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      setSearch(e.target.value);
+      onSearchChange(e.target.value);
     },
-    []
+    [onSearchChange],
   );
 
-  const getFilterLabel = useCallback((val: ConversationStatus | "all") => {
-    switch (val) {
-      case "all": return t("inbox.all");
-      case "open": return t("inbox.open");
-      case "pending": return t("inbox.pending");
-      case "closed": return t("inbox.closed");
-    }
-  }, [t]);
-
-  const handleSelect = useCallback(
-    (conv: Conversation) => {
-      onSelect(conv);
+  const getFilterLabel = useCallback(
+    (val: ConversationStatus | "all") => {
+      switch (val) {
+        case "all": return t("inbox.all");
+        case "open": return t("inbox.open");
+        case "pending": return t("inbox.pending");
+        case "closed": return t("inbox.closed");
+      }
     },
-    [onSelect]
+    [t],
   );
+
+  const hiddenCampaignCount = counts?.hiddenCampaigns ?? 0;
+  const trulyEmpty =
+    counts !== null &&
+    counts.all === 0 &&
+    counts.hiddenCampaigns === 0 &&
+    !search.trim() &&
+    statusFilter === "all" &&
+    !unreadOnly;
 
   return (
     // w-full on mobile so the list occupies the whole viewport when it's
@@ -292,17 +196,17 @@ export function ConversationList({
           />
         </div>
 
-        {/* Status chips with counts (F9) — visible, no dropdown hunt. */}
+        {/* Status chips with server counts (F9) — visible, no dropdown hunt. */}
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar conversas por status">
           {FILTER_OPTIONS.map((opt) => (
             <button
               key={opt.value}
               type="button"
-              aria-pressed={filter === opt.value}
-              onClick={() => setFilter(opt.value)}
+              aria-pressed={statusFilter === opt.value}
+              onClick={() => onStatusFilterChange(opt.value)}
               className={cn(
                 "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full px-2.5 text-xs transition-colors",
-                filter === opt.value
+                statusFilter === opt.value
                   ? "bg-primary/15 font-medium text-primary"
                   : "text-slate-400 hover:bg-slate-800 hover:text-white",
               )}
@@ -311,12 +215,12 @@ export function ConversationList({
               <span
                 className={cn(
                   "flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs font-bold leading-none",
-                  filter === opt.value
+                  statusFilter === opt.value
                     ? "bg-primary text-primary-foreground"
                     : "bg-slate-700 text-slate-300",
                 )}
               >
-                {loading ? "…" : statusCounts[opt.value]}
+                {counts === null ? "…" : formatNumber(counts[opt.value])}
               </span>
             </button>
           ))}
@@ -324,7 +228,7 @@ export function ConversationList({
           <button
             type="button"
             aria-pressed={unreadOnly}
-            onClick={() => setUnreadOnly((v) => !v)}
+            onClick={onToggleUnreadOnly}
             className={cn(
               "inline-flex min-h-9 items-center justify-center gap-1 rounded-full px-2.5 text-xs transition-colors",
               unreadOnly
@@ -352,7 +256,7 @@ export function ConversationList({
             type="button"
             aria-pressed={showCampaigns}
             title={t("inbox.campaignsHint")}
-            onClick={() => setShowCampaigns((v) => !v)}
+            onClick={onToggleShowCampaigns}
             className={cn(
               "inline-flex min-h-9 items-center justify-center gap-1 rounded-full px-2.5 text-xs transition-colors",
               showCampaigns
@@ -376,8 +280,12 @@ export function ConversationList({
       {/* Conversation Items — native scroll with a thin custom scrollbar
           (min-h-0 lets the flex child actually shrink so overflow kicks
           in instead of the list growing past the viewport). */}
-      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        {loading ? (
+      <div
+        ref={scrollRef}
+        className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        aria-busy={loading || loadingMore}
+      >
+        {loading && items.length === 0 ? (
           <div className="space-y-1 p-3" aria-busy="true" aria-label="Carregando conversas">
             {[0, 1, 2, 3, 4].map((i) => (
               <div key={i} className="flex items-start gap-3 px-1 py-2" aria-hidden>
@@ -389,9 +297,22 @@ export function ConversationList({
               </div>
             ))}
           </div>
-        ) : filtered.length === 0 ? (
+        ) : error && items.length === 0 ? (
           <div className="flex flex-col items-center px-4 py-12 text-center">
-            {conversations.length === 0 ? (
+            <Inbox className="mb-3 h-8 w-8 text-slate-600" aria-hidden />
+            <p className="text-sm font-medium text-slate-300">{error}</p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onRetry}
+              className="mt-3 min-h-9 border-slate-700 text-slate-300 hover:bg-slate-800"
+            >
+              Tentar de novo
+            </Button>
+          </div>
+        ) : items.length === 0 ? (
+          <div className="flex flex-col items-center px-4 py-12 text-center">
+            {trulyEmpty ? (
               <>
                 <Inbox className="mb-3 h-8 w-8 text-slate-600" aria-hidden />
                 <p className="text-sm font-medium text-slate-300">
@@ -411,7 +332,7 @@ export function ConversationList({
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setSearch("")}
+                  onClick={() => onSearchChange("")}
                   className="mt-3 min-h-9 border-slate-700 text-slate-300 hover:bg-slate-800"
                 >
                   Limpar busca
@@ -423,12 +344,12 @@ export function ConversationList({
                 <p className="text-sm font-medium text-slate-300">
                   {unreadOnly
                     ? "Nenhuma conversa não lida neste filtro"
-                    : `Nenhuma conversa ${getFilterLabel(filter).toLowerCase()} por aqui`}
+                    : `Nenhuma conversa ${getFilterLabel(statusFilter).toLowerCase()} por aqui`}
                 </p>
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={clearFilters}
+                  onClick={onClearFilters}
                   className="mt-3 min-h-9 border-slate-700 text-slate-300 hover:bg-slate-800"
                 >
                   Limpar filtros
@@ -437,22 +358,61 @@ export function ConversationList({
             )}
           </div>
         ) : (
-          <div className="flex flex-col">
-            {filtered.map((conv) => (
+          <div
+            className={cn(
+              "flex flex-col transition-opacity",
+              loading && "opacity-60",
+            )}
+          >
+            {items.map((conv) => (
               <ConversationItem
                 key={conv.id}
                 conversation={conv}
                 isActive={conv.id === activeConversationId}
-                onSelect={handleSelect}
+                onSelect={onSelect}
                 onToggleUnread={onToggleUnread}
               />
             ))}
+            {/* Infinite-scroll sentinel + explicit fallback button. */}
+            <div ref={sentinelRef} aria-hidden className="h-1" />
+            {error ? (
+              <div className="flex flex-col items-center gap-2 px-4 py-4 text-center">
+                <p className="text-xs text-slate-400">{error}</p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={onRetry}
+                  className="min-h-9 border-slate-700 text-slate-300 hover:bg-slate-800"
+                >
+                  Tentar de novo
+                </Button>
+              </div>
+            ) : loadingMore ? (
+              <div
+                className="flex items-center justify-center gap-2 px-4 py-4 text-xs text-slate-500"
+                aria-label="Carregando mais conversas"
+              >
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                Carregando…
+              </div>
+            ) : hasMore ? (
+              <div className="flex justify-center px-4 py-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={onLoadMore}
+                  className="min-h-9 border-slate-700 text-slate-300 hover:bg-slate-800"
+                >
+                  Carregar mais conversas
+                </Button>
+              </div>
+            ) : null}
           </div>
         )}
       </div>
     </div>
   );
-}
+});
 
 interface ConversationItemProps {
   conversation: Conversation;
@@ -461,7 +421,10 @@ interface ConversationItemProps {
   onToggleUnread: (conversation: Conversation) => void;
 }
 
-function ConversationItem({
+// Memoised: realtime bursts re-render the list, but only rows whose
+// conversation object actually changed (identity preserved by the
+// merge logic for untouched rows) re-render here.
+const ConversationItem = memo(function ConversationItem({
   conversation,
   isActive,
   onSelect,
@@ -527,6 +490,8 @@ function ConversationItem({
           <img
             src={contact.avatar_url}
             alt={displayName}
+            loading="lazy"
+            decoding="async"
             className="h-10 w-10 rounded-full object-cover"
           />
         ) : (
@@ -593,4 +558,4 @@ function ConversationItem({
       </div>
     </div>
   );
-}
+});

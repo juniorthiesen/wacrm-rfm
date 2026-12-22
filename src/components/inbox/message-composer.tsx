@@ -21,6 +21,7 @@ import {
   loadDraftText,
   saveDraftText,
 } from "@/lib/inbox/drafts";
+import { createDebounced } from "@/lib/inbox/timing";
 import {
   Popover,
   PopoverContent,
@@ -115,16 +116,36 @@ export function MessageComposer({
   const [quickReplies, setQuickReplies] = useState<string[]>([]);
   const [hintDismissed, setHintDismissed] = useState(true);
 
-  /** Set draft text AND persist it under this conversation only. */
+  // Draft persistence is debounced (300ms): typing used to write to
+  // localStorage on every keystroke. The pending write flushes on
+  // unmount (thread switch — this component is keyed by
+  // conversationId) and on pagehide (tab close), so no draft is lost
+  // to the debounce window.
+  const [persistDraft] = useState(() =>
+    createDebounced((id: string, value: string) => {
+      saveDraftText(id, value);
+    }, 300),
+  );
+  const textRef = useRef(text);
+  useEffect(() => {
+    const flush = () => persistDraft.flush();
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      persistDraft.flush();
+    };
+  }, [persistDraft]);
+
+  /** Set draft text AND persist it (debounced) under this conversation only. */
   const setText = useCallback(
     (next: string | ((prev: string) => string)) => {
-      setTextState((prev) => {
-        const value = typeof next === "function" ? next(prev) : next;
-        saveDraftText(conversationId, value);
-        return value;
-      });
+      const value =
+        typeof next === "function" ? next(textRef.current) : next;
+      textRef.current = value;
+      setTextState(value);
+      persistDraft.call(conversationId, value);
     },
-    [conversationId],
+    [conversationId, persistDraft],
   );
 
   const setPendingMedia = useCallback(

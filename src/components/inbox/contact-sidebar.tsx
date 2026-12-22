@@ -153,7 +153,7 @@ export function ContactSidebar({ contact, className }: ContactSidebarProps) {
                   src={contact.avatar_url}
                   alt={displayName}
                   className="h-16 w-16 rounded-full object-cover"
-                />
+                 loading="lazy" decoding="async"/>
               ) : (
                 initials
               )}
