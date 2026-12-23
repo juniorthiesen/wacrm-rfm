@@ -5,7 +5,11 @@
  * (Next route modules may only export handlers/config).
  */
 
-export const MINE_BATCH_SIZE = 50
+// 10, not 50: each pair is a sequential LLM extraction (+ embedding
+// for candidates). A 50-pair batch hit the 280s function timeout on
+// 2026-12-23 with zero progress visible; 10 keeps each call well
+// inside the limit and the UI progress moving.
+export const MINE_BATCH_SIZE = 10
 export const MINE_DEFAULT_MAX_PAIRS = 500
 export const MINE_MAX_PAIRS_LIMIT = 5000
 
@@ -158,4 +162,83 @@ export function isLexicalDuplicate(
         tokenizeForDedupe(`${p.suggested_title} ${p.suggested_content}`),
       ) >= threshold,
   )
+}
+
+// ---------------------------------------------------------------------------
+// Batch outcome tracking (cursor safety + error surfacing)
+// ---------------------------------------------------------------------------
+
+export type MinePairOutcome = 'queued' | 'no_fact' | 'duplicate'
+
+export interface MineBatchSummary {
+  processed: number
+  queued: number
+  skipped_no_fact: number
+  skipped_duplicate: number
+  errors: number
+  first_error: string | null
+  stopped_on_error: boolean
+  /** Resume cursor; null only when the period is exhausted. */
+  next_since: string | null
+  cap_reached: boolean
+}
+
+/**
+ * Tracks one mine-batch call. The route stops at the first pair
+ * error (transient LLM/embedding/DB failure) instead of swallowing
+ * it and advancing the cursor past the failed pair forever: the
+ * returned cursor points at the last pair that completed, so a
+ * later run retries the failed pair. `stopped_on_error` tells the
+ * client to stop looping (retrying immediately would hit the same
+ * pair again) and surface `first_error` to the operator.
+ */
+export class MineBatchTracker {
+  private processed = 0
+  private queued = 0
+  private skippedNoFact = 0
+  private skippedDuplicate = 0
+  private errors = 0
+  private firstError: string | null = null
+  private lastCompletedAt: string | null = null
+
+  constructor(private readonly since: string | null) {}
+
+  recordOutcome(outcome: MinePairOutcome, agentCreatedAt: string): void {
+    this.processed++
+    if (outcome === 'queued') this.queued++
+    else if (outcome === 'no_fact') this.skippedNoFact++
+    else this.skippedDuplicate++
+    this.lastCompletedAt = agentCreatedAt
+  }
+
+  recordError(message: string): void {
+    this.processed++
+    this.errors++
+    if (this.firstError === null) this.firstError = message
+  }
+
+  get stoppedOnError(): boolean {
+    return this.errors > 0
+  }
+
+  summary(pairCount: number, batchSize: number, maxPairs: number): MineBatchSummary {
+    const stopped = this.stoppedOnError
+    const exhausted = !stopped && pairCount < batchSize
+    const nextSince = stopped
+      ? (this.lastCompletedAt ?? this.since)
+      : exhausted
+        ? null
+        : this.lastCompletedAt
+    return {
+      processed: this.processed,
+      queued: this.queued,
+      skipped_no_fact: this.skippedNoFact,
+      skipped_duplicate: this.skippedDuplicate,
+      errors: this.errors,
+      first_error: this.firstError,
+      stopped_on_error: stopped,
+      next_since: nextSince,
+      cap_reached: !stopped && this.processed >= maxPairs && nextSince !== null,
+    }
+  }
 }

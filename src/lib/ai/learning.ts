@@ -133,6 +133,9 @@ export async function extractKnowledgeCandidate(
       model: agent.model,
       messages,
       temperature: 0.1,
+      // Mining runs pairs sequentially; one slow extraction must
+      // fail fast instead of holding the whole batch (2026-12-23).
+      timeout_ms: 25_000,
     })
   } catch (e) {
     runError = e instanceof Error ? e.message : 'unknown_error'
@@ -160,7 +163,7 @@ export async function extractKnowledgeCandidate(
   // different "kind" via prefixed input. (No dedicated `kind` column
   // because we don't want migration 020 just for this; the prefix
   // lets us filter cheaply later.)
-  const { data: runRow } = await db
+  const { data: runRow, error: runInsertError } = await db
     .from('ai_agent_runs')
     .insert({
       user_id: user.id,
@@ -184,6 +187,17 @@ export async function extractKnowledgeCandidate(
     })
     .select('id')
     .single()
+
+  if (runInsertError) {
+    // Audit must never fail silently again: migration 057 made
+    // ai_agent_runs client-read-only and every run insert was
+    // discarded unnoticed until 2026-12-23 (061 restores INSERT).
+    // Log loudly, but don't lose the extraction over the log row.
+    console.error(
+      '[learning] ai_agent_runs insert failed:',
+      runInsertError.message,
+    )
+  }
 
   if (runError) throw new Error(runError)
   return {

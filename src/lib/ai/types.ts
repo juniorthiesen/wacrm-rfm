@@ -59,6 +59,8 @@ export interface AiChatRequest {
   temperature?: number
   /** Optional cap on output tokens. */
   max_tokens?: number
+  /** Abort the provider fetch after this many ms (adapter default applies when omitted). */
+  timeout_ms?: number
 }
 
 export interface AiChatResponse {
@@ -76,6 +78,8 @@ export interface AiChatResponse {
 export interface AiEmbedRequest {
   model: string
   input: string
+  /** Abort the provider fetch after this many ms (adapter default applies when omitted). */
+  timeout_ms?: number
 }
 
 export interface AiEmbedResponse {

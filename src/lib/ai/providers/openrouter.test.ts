@@ -154,3 +154,36 @@ describe('OpenRouterProvider', () => {
     })
   })
 })
+
+describe('OpenRouterProvider timeouts', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('passes an abort signal to chat and embed fetches', async () => {
+    const spy = stubFetch((url) =>
+      url.includes('/embeddings')
+        ? jsonResponse({ data: [{ embedding: [0.1] }], model: 'm' })
+        : jsonResponse({ choices: [{ message: { content: 'ok' } }] }),
+    )
+    const p = new OpenRouterProvider('sk-test')
+    await p.chat({ model: 'm', messages: [{ role: 'user', content: 'x' }], timeout_ms: 1234 })
+    await p.embed({ model: 'm', input: 'x', timeout_ms: 4321 })
+    for (const call of spy.mock.calls) {
+      const init = call[1] as unknown as RequestInit
+      expect(init.signal).toBeInstanceOf(AbortSignal)
+    }
+  })
+
+  it('surfaces a timeout as a clear error', async () => {
+    stubFetch(() => {
+      const e = new Error('The operation timed out')
+      e.name = 'TimeoutError'
+      throw e
+    })
+    const p = new OpenRouterProvider('sk-test')
+    await expect(
+      p.chat({ model: 'm', messages: [{ role: 'user', content: 'x' }], timeout_ms: 999 }),
+    ).rejects.toThrow('OpenRouter request timed out after 999ms')
+  })
+})

@@ -22,6 +22,25 @@ import type {
 
 const BASE_URL = 'https://openrouter.ai/api/v1'
 
+// Hard per-call ceilings: without them one hung provider request
+// holds the whole serverless function until the platform kills it
+// (mine-batch 280s timeout, 2026-12-23). Callers may tighten via
+// req.timeout_ms.
+const DEFAULT_CHAT_TIMEOUT_MS = 60_000
+const DEFAULT_EMBED_TIMEOUT_MS = 30_000
+const VERIFY_TIMEOUT_MS = 15_000
+
+function timeoutSignal(ms: number): AbortSignal {
+  return AbortSignal.timeout(ms)
+}
+
+function rethrowFetchError(e: unknown, ms: number): never {
+  if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
+    throw new Error(`OpenRouter request timed out after ${ms}ms`)
+  }
+  throw e
+}
+
 interface OpenRouterChatChoice {
   message?: { content?: string | null }
 }
@@ -64,16 +83,23 @@ export class OpenRouterProvider implements LLMProvider {
   }
 
   async chat(req: AiChatRequest): Promise<AiChatResponse> {
-    const resp = await fetch(`${BASE_URL}/chat/completions`, {
-      method: 'POST',
-      headers: this.headers(),
-      body: JSON.stringify({
-        model: req.model,
-        messages: req.messages,
-        temperature: req.temperature,
-        max_tokens: req.max_tokens,
-      }),
-    })
+    const timeoutMs = req.timeout_ms ?? DEFAULT_CHAT_TIMEOUT_MS
+    let resp: Response
+    try {
+      resp = await fetch(`${BASE_URL}/chat/completions`, {
+        method: 'POST',
+        headers: this.headers(),
+        signal: timeoutSignal(timeoutMs),
+        body: JSON.stringify({
+          model: req.model,
+          messages: req.messages,
+          temperature: req.temperature,
+          max_tokens: req.max_tokens,
+        }),
+      })
+    } catch (e) {
+      rethrowFetchError(e, timeoutMs)
+    }
 
     const data = (await resp.json().catch(() => ({}))) as OpenRouterChatResponse
 
@@ -95,11 +121,18 @@ export class OpenRouterProvider implements LLMProvider {
   }
 
   async embed(req: AiEmbedRequest): Promise<AiEmbedResponse> {
-    const resp = await fetch(`${BASE_URL}/embeddings`, {
-      method: 'POST',
-      headers: this.headers(),
-      body: JSON.stringify({ model: req.model, input: req.input }),
-    })
+    const timeoutMs = req.timeout_ms ?? DEFAULT_EMBED_TIMEOUT_MS
+    let resp: Response
+    try {
+      resp = await fetch(`${BASE_URL}/embeddings`, {
+        method: 'POST',
+        headers: this.headers(),
+        signal: timeoutSignal(timeoutMs),
+        body: JSON.stringify({ model: req.model, input: req.input }),
+      })
+    } catch (e) {
+      rethrowFetchError(e, timeoutMs)
+    }
 
     const data = (await resp.json().catch(
       () => ({}),
@@ -126,6 +159,7 @@ export class OpenRouterProvider implements LLMProvider {
       const resp = await fetch(`${BASE_URL}/auth/key`, {
         method: 'GET',
         headers: this.headers(),
+        signal: timeoutSignal(VERIFY_TIMEOUT_MS),
       })
       if (resp.ok) return { ok: true }
       const data = (await resp.json().catch(() => ({}))) as {

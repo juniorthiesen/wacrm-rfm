@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   isLexicalDuplicate,
   jaccardSimilarity,
+  MineBatchTracker,
   parseMineBatchParams,
   tokenizeForDedupe,
 } from './learning-mining'
@@ -9,12 +10,12 @@ import {
 const NOW = new Date('2026-12-22T12:00:00.000Z')
 
 describe('parseMineBatchParams', () => {
-  it('defaults: no body = start of history, cap 500, batch 50', () => {
+  it('defaults: no body = start of history, cap 500, batch 10', () => {
     expect(parseMineBatchParams(undefined, NOW)).toEqual({
       ok: true,
       since: null,
       maxPairs: 500,
-      batchSize: 50,
+      batchSize: 10,
     })
     expect(parseMineBatchParams({}, NOW)).toMatchObject({ ok: true })
     expect(parseMineBatchParams({ since: null }, NOW)).toMatchObject({
@@ -41,16 +42,21 @@ describe('parseMineBatchParams', () => {
     ).toBe(false)
   })
 
-  it('batch is min(50, max_pairs) so the cap is never overshot', () => {
+  it('batch is min(10, max_pairs) so the cap is never overshot', () => {
     expect(parseMineBatchParams({ max_pairs: 500 }, NOW)).toMatchObject({
       ok: true,
       maxPairs: 500,
-      batchSize: 50,
+      batchSize: 10,
     })
     expect(parseMineBatchParams({ max_pairs: 30 }, NOW)).toMatchObject({
       ok: true,
       maxPairs: 30,
-      batchSize: 30,
+      batchSize: 10,
+    })
+    expect(parseMineBatchParams({ max_pairs: 4 }, NOW)).toMatchObject({
+      ok: true,
+      maxPairs: 4,
+      batchSize: 4,
     })
     expect(parseMineBatchParams({ max_pairs: 1 }, NOW)).toMatchObject({
       ok: true,
@@ -58,7 +64,7 @@ describe('parseMineBatchParams', () => {
     })
     expect(parseMineBatchParams({ max_pairs: 5000 }, NOW)).toMatchObject({
       ok: true,
-      batchSize: 50,
+      batchSize: 10,
     })
   })
 
@@ -132,5 +138,68 @@ describe('lexical dedupe', () => {
         pending,
       ),
     ).toBe(false)
+  })
+})
+
+describe('MineBatchTracker', () => {
+  const T = (n: number) => `2026-12-0${n}T00:00:00.000Z`
+
+  it('counts outcomes and advances the cursor to the last pair', () => {
+    const tr = new MineBatchTracker(T(1))
+    tr.recordOutcome('queued', T(2))
+    tr.recordOutcome('no_fact', T(3))
+    tr.recordOutcome('duplicate', T(4))
+    expect(tr.summary(10, 10, 500)).toEqual({
+      processed: 3,
+      queued: 1,
+      skipped_no_fact: 1,
+      skipped_duplicate: 1,
+      errors: 0,
+      first_error: null,
+      stopped_on_error: false,
+      next_since: T(4),
+      cap_reached: false,
+    })
+  })
+
+  it('exhausted period returns next_since null', () => {
+    const tr = new MineBatchTracker(T(1))
+    tr.recordOutcome('queued', T(2))
+    expect(tr.summary(1, 10, 500).next_since).toBeNull()
+  })
+
+  it('error stops the batch and keeps the cursor before the failed pair', () => {
+    const tr = new MineBatchTracker(T(1))
+    tr.recordOutcome('queued', T(2))
+    tr.recordError('extraction: timed out')
+    const sum = tr.summary(10, 10, 500)
+    expect(sum).toMatchObject({
+      processed: 2,
+      queued: 1,
+      errors: 1,
+      first_error: 'extraction: timed out',
+      stopped_on_error: true,
+      // Resume point is the last COMPLETED pair, not the failed one.
+      next_since: T(2),
+      cap_reached: false,
+    })
+  })
+
+  it('error on the first pair resumes from the incoming cursor', () => {
+    const tr = new MineBatchTracker(T(1))
+    tr.recordError('embedding: HTTP 500')
+    expect(tr.summary(10, 10, 500)).toMatchObject({
+      processed: 1,
+      errors: 1,
+      stopped_on_error: true,
+      next_since: T(1),
+    })
+  })
+
+  it('cap_reached only when the cap is consumed with history left', () => {
+    const tr = new MineBatchTracker(T(1))
+    for (let i = 0; i < 10; i++) tr.recordOutcome('no_fact', T(2))
+    expect(tr.summary(10, 10, 10).cap_reached).toBe(true)
+    expect(tr.summary(10, 10, 500).cap_reached).toBe(false)
   })
 })

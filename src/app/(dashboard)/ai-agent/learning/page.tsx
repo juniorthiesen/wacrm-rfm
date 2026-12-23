@@ -45,13 +45,22 @@ export default function LearningPage() {
   const [mineStats, setMineStats] = useState({
     processed: 0,
     queued: 0,
+    skippedNoFact: 0,
     skippedDuplicate: 0,
+    errors: 0,
   })
+  // Mining error/summary live in their own state: load() must never
+  // wipe them (2026-12-23: the catch set the error and the finally's
+  // load() cleared it in the same tick — failure looked like success).
+  const [mineError, setMineError] = useState<string | null>(null)
+  const [mineFinished, setMineFinished] = useState(false)
   const stopMiningRef = useRef(false)
 
   const load = async () => {
     setLoading(true)
-    setError(null)
+    // Deliberately does NOT clear `error`/`mineError`: a reload after
+    // mining (or approve/reject) must not erase the failure the
+    // operator needs to see. Errors clear when a new action starts.
     try {
       const resp = await fetch('/api/ai/learning-queue?status=pending')
       const data = await resp.json()
@@ -157,10 +166,18 @@ export default function LearningPage() {
     setMining(true)
     setMineDone(false)
     setMineCapReached(false)
+    setMineFinished(false)
+    setMineError(null)
     setMineCapSnapshot(cap)
     setError(null)
     stopMiningRef.current = false
-    setMineStats({ processed: 0, queued: 0, skippedDuplicate: 0 })
+    setMineStats({
+      processed: 0,
+      queued: 0,
+      skippedNoFact: 0,
+      skippedDuplicate: 0,
+      errors: 0,
+    })
 
     // Period bound: start the cursor N days back instead of at the
     // beginning of history. Cap bound: send the remaining budget on
@@ -178,22 +195,42 @@ export default function LearningPage() {
         })
         const data: {
           error?: string
+          detail?: string
           processed: number
           queued: number
+          skipped_no_fact: number
           skipped_duplicate: number
+          errors?: number
+          first_error?: string | null
+          stopped_on_error?: boolean
           next_since: string | null
           cap_reached?: boolean
-        } = await resp.json()
-        if (!resp.ok) throw new Error(data.error ?? 'mine_failed')
+        } = await resp.json().catch(() => ({}) as never)
+        if (!resp.ok) {
+          throw new Error(
+            `HTTP ${resp.status}: ${data.error ?? 'mine_failed'}${
+              data.detail ? ` — ${data.detail}` : ''
+            }`,
+          )
+        }
 
         setMineStats((prev) => ({
           processed: prev.processed + data.processed,
           queued: prev.queued + data.queued,
+          skippedNoFact: prev.skippedNoFact + (data.skipped_no_fact ?? 0),
           skippedDuplicate: prev.skippedDuplicate + data.skipped_duplicate,
+          errors: prev.errors + (data.errors ?? 0),
         }))
 
         remaining -= data.processed
         since = data.next_since
+        if (data.stopped_on_error) {
+          // Cursor stayed before the failed pair; stop here so the
+          // operator sees the error instead of looping on it. A new
+          // run retries from that pair.
+          setMineError(data.first_error ?? 'mine_failed')
+          break
+        }
         if (!since) {
           setMineDone(true)
           break
@@ -205,9 +242,10 @@ export default function LearningPage() {
         if (data.processed === 0) break
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'unknown_error')
+      setMineError(e instanceof Error ? e.message : 'unknown_error')
     } finally {
       setMining(false)
+      setMineFinished(true)
       load()
     }
   }
@@ -271,14 +309,17 @@ export default function LearningPage() {
             ? t('aiAgent.learning.mineStop')
             : t('aiAgent.learning.mineButton')}
         </button>
-        {(mining || mineStats.processed > 0) && (
+        {(mining || mineStats.processed > 0 || mineFinished) && (
           <span className="text-xs text-slate-400">
             {mining && `${t('aiAgent.learning.mineRunning')} `}
+            {!mining && mineFinished && `${t('aiAgent.learning.mineSummary')} `}
             {t('aiAgent.learning.mineProgress')
               .replace('{processed}', String(mineStats.processed))
               .replace('{cap}', String(mineCapSnapshot))
               .replace('{queued}', String(mineStats.queued))
-              .replace('{duplicate}', String(mineStats.skippedDuplicate))}
+              .replace('{noFact}', String(mineStats.skippedNoFact))
+              .replace('{duplicate}', String(mineStats.skippedDuplicate))
+              .replace('{errors}', String(mineStats.errors))}
             {mineDone && ` · ${t('aiAgent.learning.mineDone')}`}
             {mineCapReached &&
               ` · ${t('aiAgent.learning.mineCapReached')}`}
@@ -290,6 +331,14 @@ export default function LearningPage() {
         <div className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-300">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>{error}</span>
+        </div>
+      )}
+      {mineError && (
+        <div className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-300">
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            {t('aiAgent.learning.mineErrorPrefix')} {mineError}
+          </span>
         </div>
       )}
       {notice && (

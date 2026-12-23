@@ -4,10 +4,12 @@ import { extractKnowledgeCandidate } from '@/lib/ai/learning'
 import { createLearningCandidate } from '@/lib/ai/learning-queries'
 import {
   isLexicalDuplicate,
+  MineBatchTracker,
   parseMineBatchParams,
   type PendingCandidateText,
 } from '@/lib/ai/learning-mining'
-import { loadAgent } from '@/lib/ai/queries'
+import { loadAgent, loadProviderKeyDecrypted } from '@/lib/ai/queries'
+import { getProvider } from '@/lib/ai/providers'
 import { generateEmbedding, toPgVector } from '@/lib/ai/embeddings'
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit'
 
@@ -27,9 +29,16 @@ import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit'
  *               now-minus-N-days so mining is bounded to a period.
  *   max_pairs — cap for THIS call (default 500, 1..5000). The client
  *               sends its remaining budget each call; the effective
- *               batch is min(50, max_pairs) so the total never
+ *               batch is min(10, max_pairs) so the total never
  *               overshoots. `cap_reached: true` in the response
  *               means the cap was hit with history still remaining.
+ *
+ * On the first pair error the batch stops and returns
+ * `stopped_on_error: true` + `errors`/`first_error`, with
+ * `next_since` pointing at the last completed pair so the failed
+ * pair is retried on a later run instead of being skipped forever
+ * (2026-12-23: a 50-pair batch timed out at 280s, zero progress,
+ * error invisible in the UI).
  *
  * A candidate is only enqueued if it both (a) looks like a reusable
  * fact per the existing extractor, and (b) isn't already covered by
@@ -44,8 +53,9 @@ import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit'
  */
 
 // Fluid compute is enabled on this project (see src/app/api/broadcasts/drip/route.ts)
-// — Hobby allows up to 300s. 280s leaves headroom for ~50 sequential
-// extract+embed+match round-trips per call.
+// — Hobby allows up to 300s. Batches are 10 pairs with per-call
+// provider timeouts and stop-on-first-error, so a call should finish
+// far below this; 280s is only a backstop.
 export const maxDuration = 280
 
 // 0.90 was too strict in practice — the extractor re-runs on the same
@@ -54,7 +64,8 @@ export const maxDuration = 280
 // "duplicate" scored well below 0.90. Lowered after confirming the
 // same 2 facts kept reappearing after approval (2026-09-01).
 const DUPLICATE_THRESHOLD = 0.82
-const RL_LIMIT = 20
+// 10-pair batches mean ~50 calls for a 500-pair pilot.
+const RL_LIMIT = 60
 const RL_WINDOW_MS = 60_000
 // Pending candidates fetched once per call for lexical dedupe.
 const PENDING_DEDUPE_LIMIT = 200
@@ -115,6 +126,31 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'agent_not_configured' }, { status: 409 })
   }
 
+  // Pre-check configuration ONCE, before any pair work: a missing /
+  // undecryptable key or an unimplemented provider must fail fast
+  // with one clear error, not as N swallowed per-pair failures.
+  const apiKey = await loadProviderKeyDecrypted(db, agent.provider)
+  if (!apiKey) {
+    return NextResponse.json(
+      {
+        error: 'provider_key_missing',
+        detail: `No decryptable API key for provider "${agent.provider}". Open Settings → Agente IA.`,
+      },
+      { status: 409 },
+    )
+  }
+  try {
+    getProvider(agent.provider, apiKey, { appName: 'wacrm' })
+  } catch (e) {
+    return NextResponse.json(
+      {
+        error: 'provider_not_supported',
+        detail: e instanceof Error ? e.message : String(e),
+      },
+      { status: 409 },
+    )
+  }
+
   const { data: pairs, error: pairsError } = await db.rpc('find_reply_pairs', {
     p_user_id: user.id,
     p_since: params.since,
@@ -170,16 +206,10 @@ export async function POST(req: Request) {
     pending = (pendingRows ?? []) as PendingCandidateText[]
   }
 
-  let processed = 0
-  let queued = 0
-  let skippedNoFact = 0
-  let skippedDuplicate = 0
-  let lastSeen: string | null = null
+  const tracker = new MineBatchTracker(params.since)
   const seenEmbeddings: number[][] = []
 
   for (const pair of pairList) {
-    processed++
-    lastSeen = pair.agent_created_at
     const names =
       pair.contact_id && nameByContactId.has(pair.contact_id)
         ? [nameByContactId.get(pair.contact_id) as string]
@@ -194,18 +224,17 @@ export async function POST(req: Request) {
       })
       candidate = result.candidate
     } catch (e) {
-      // One bad pair (transient LLM error, etc.) shouldn't kill the
-      // whole batch. If it matters it'll surface again on a future run
-      // since `since` only advances past pairs we actually iterated.
-      console.error(
-        '[mine-batch] extraction failed:',
-        e instanceof Error ? e.message : e,
-      )
-      continue
+      // Stop the batch: the cursor stays before this pair so a
+      // later run retries it, and the error reaches the operator
+      // instead of being swallowed (see MineBatchTracker).
+      const message = e instanceof Error ? e.message : String(e)
+      console.error('[mine-batch] extraction failed:', message)
+      tracker.recordError(`extraction: ${message}`)
+      break
     }
 
     if (!candidate) {
-      skippedNoFact++
+      tracker.recordOutcome('no_fact', pair.agent_created_at)
       continue
     }
 
@@ -214,7 +243,7 @@ export async function POST(req: Request) {
     // embedding. The queue stores no embedding, so this is the only
     // cross-run guard against re-queueing a still-pending fact.
     if (isLexicalDuplicate(candidate.title, candidate.content, pending)) {
-      skippedDuplicate++
+      tracker.recordOutcome('duplicate', pair.agent_created_at)
       continue
     }
 
@@ -229,11 +258,10 @@ export async function POST(req: Request) {
       )
       embedding = result.embedding
     } catch (e) {
-      console.error(
-        '[mine-batch] embedding failed:',
-        e instanceof Error ? e.message : e,
-      )
-      continue
+      const message = e instanceof Error ? e.message : String(e)
+      console.error('[mine-batch] embedding failed:', message)
+      tracker.recordError(`embedding: ${message}`)
+      break
     }
 
     // Dedup against already-approved KB entries.
@@ -246,14 +274,15 @@ export async function POST(req: Request) {
       },
     )
     if (matchError) {
-      // Don't silently let a broken dedup check through as "no
-      // duplicates" — surface it so a recurring failure is visible in
-      // logs instead of just re-queuing everything forever.
+      // Don't queue a candidate whose dedup check didn't run, and
+      // don't skip the pair either — stop and surface it.
       console.error('[mine-batch] dedup match failed:', matchError.message)
+      tracker.recordError(`dedup_match: ${matchError.message}`)
+      break
     }
     const topMatch = ((matches ?? []) as { similarity: number }[])[0]
     if (topMatch && topMatch.similarity >= DUPLICATE_THRESHOLD) {
-      skippedDuplicate++
+      tracker.recordOutcome('duplicate', pair.agent_created_at)
       continue
     }
 
@@ -265,38 +294,36 @@ export async function POST(req: Request) {
       (e) => cosineSimilarity(e, embedding) >= DUPLICATE_THRESHOLD,
     )
     if (dupInRun) {
-      skippedDuplicate++
+      tracker.recordOutcome('duplicate', pair.agent_created_at)
       continue
     }
 
-    await createLearningCandidate(db, {
-      agent_id: agent.id,
-      source_excerpt: `Q: ${pair.customer_text}\nA: ${pair.agent_text}`,
-      suggested_title: candidate.title,
-      suggested_content: candidate.content,
-      names,
-    })
+    try {
+      await createLearningCandidate(db, {
+        agent_id: agent.id,
+        source_excerpt: `Q: ${pair.customer_text}\nA: ${pair.agent_text}`,
+        suggested_title: candidate.title,
+        suggested_content: candidate.content,
+        names,
+      })
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      console.error('[mine-batch] enqueue failed:', message)
+      tracker.recordError(`enqueue: ${message}`)
+      break
+    }
     seenEmbeddings.push(embedding)
     pending.push({
       suggested_title: candidate.title,
       suggested_content: candidate.content,
     })
-    queued++
+    tracker.recordOutcome('queued', pair.agent_created_at)
   }
 
-  const exhausted = pairList.length < params.batchSize
-  const nextSince = exhausted ? null : lastSeen
-  // The client stops when the cap it sent for this call was fully
-  // consumed and there is still history beyond it.
-  const capReached = processed >= params.maxPairs && nextSince !== null
-
-  return NextResponse.json({
-    processed,
-    queued,
-    skipped_no_fact: skippedNoFact,
-    skipped_duplicate: skippedDuplicate,
-    next_since: nextSince,
-    cap_reached: capReached,
-    max_pairs: params.maxPairs,
-  })
+  const summary = tracker.summary(
+    pairList.length,
+    params.batchSize,
+    params.maxPairs,
+  )
+  return NextResponse.json({ ...summary, max_pairs: params.maxPairs })
 }
