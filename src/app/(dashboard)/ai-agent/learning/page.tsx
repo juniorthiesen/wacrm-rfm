@@ -37,6 +37,11 @@ export default function LearningPage() {
 
   const [mining, setMining] = useState(false)
   const [mineDone, setMineDone] = useState(false)
+  const [mineCapReached, setMineCapReached] = useState(false)
+  // Pilot bounds: mine only the last N days, at most M pairs total.
+  const [mineDays, setMineDays] = useState('90')
+  const [mineCap, setMineCap] = useState('500')
+  const [mineCapSnapshot, setMineCapSnapshot] = useState(500)
   const [mineStats, setMineStats] = useState({
     processed: 0,
     queued: 0,
@@ -135,19 +140,41 @@ export default function LearningPage() {
   }
 
   const startMining = async () => {
+    const days = Number(mineDays)
+    const cap = Number(mineCap)
+    if (
+      !Number.isInteger(days) ||
+      days < 1 ||
+      days > 3650 ||
+      !Number.isInteger(cap) ||
+      cap < 1 ||
+      cap > 5000
+    ) {
+      setError(t('aiAgent.learning.errInvalidMineParams'))
+      return
+    }
+
     setMining(true)
     setMineDone(false)
+    setMineCapReached(false)
+    setMineCapSnapshot(cap)
     setError(null)
     stopMiningRef.current = false
     setMineStats({ processed: 0, queued: 0, skippedDuplicate: 0 })
 
-    let since: string | null = null
+    // Period bound: start the cursor N days back instead of at the
+    // beginning of history. Cap bound: send the remaining budget on
+    // every call so the server never processes past the cap.
+    let since: string | null = new Date(
+      Date.now() - days * 24 * 60 * 60 * 1000,
+    ).toISOString()
+    let remaining = cap
     try {
-      while (!stopMiningRef.current) {
+      while (!stopMiningRef.current && remaining > 0) {
         const resp: Response = await fetch('/api/ai/learning-queue/mine-batch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ since }),
+          body: JSON.stringify({ since, max_pairs: remaining }),
         })
         const data: {
           error?: string
@@ -155,6 +182,7 @@ export default function LearningPage() {
           queued: number
           skipped_duplicate: number
           next_since: string | null
+          cap_reached?: boolean
         } = await resp.json()
         if (!resp.ok) throw new Error(data.error ?? 'mine_failed')
 
@@ -164,11 +192,17 @@ export default function LearningPage() {
           skippedDuplicate: prev.skippedDuplicate + data.skipped_duplicate,
         }))
 
+        remaining -= data.processed
         since = data.next_since
         if (!since) {
           setMineDone(true)
           break
         }
+        if (data.cap_reached || remaining <= 0) {
+          setMineCapReached(true)
+          break
+        }
+        if (data.processed === 0) break
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'unknown_error')
@@ -194,6 +228,32 @@ export default function LearningPage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-700 bg-slate-900 p-4">
+        <label className="flex items-center gap-1.5 text-xs text-slate-400">
+          {t('aiAgent.learning.mineDaysLabel')}
+          <input
+            type="number"
+            min={1}
+            max={3650}
+            step={1}
+            value={mineDays}
+            disabled={mining}
+            onChange={(e) => setMineDays(e.target.value)}
+            className="w-20 rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-white focus:border-primary focus:outline-none disabled:opacity-50"
+          />
+        </label>
+        <label className="flex items-center gap-1.5 text-xs text-slate-400">
+          {t('aiAgent.learning.mineCapLabel')}
+          <input
+            type="number"
+            min={1}
+            max={5000}
+            step={1}
+            value={mineCap}
+            disabled={mining}
+            onChange={(e) => setMineCap(e.target.value)}
+            className="w-24 rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-white focus:border-primary focus:outline-none disabled:opacity-50"
+          />
+        </label>
         <button
           onClick={mining ? stopMining : startMining}
           className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${
@@ -216,9 +276,12 @@ export default function LearningPage() {
             {mining && `${t('aiAgent.learning.mineRunning')} `}
             {t('aiAgent.learning.mineProgress')
               .replace('{processed}', String(mineStats.processed))
+              .replace('{cap}', String(mineCapSnapshot))
               .replace('{queued}', String(mineStats.queued))
               .replace('{duplicate}', String(mineStats.skippedDuplicate))}
             {mineDone && ` · ${t('aiAgent.learning.mineDone')}`}
+            {mineCapReached &&
+              ` · ${t('aiAgent.learning.mineCapReached')}`}
           </span>
         )}
       </div>
