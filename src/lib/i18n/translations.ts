@@ -1422,8 +1422,12 @@ export const translations = {
         mineButton: "Mine conversation history",
         mineStop: "Stop",
         mineRunning: "Mining…",
-        mineProgress: "{processed} pairs checked · {queued} queued · {duplicate} duplicates skipped",
-        mineDone: "Done — reached the end of history"
+        mineDaysLabel: "Last (days)",
+        mineCapLabel: "Pair cap",
+        errInvalidMineParams: "Period must be 1–3650 days and the pair cap 1–5000.",
+        mineProgress: "{processed}/{cap} pairs checked · {queued} queued · {duplicate} duplicates skipped",
+        mineDone: "Done — reached the end of the selected period",
+        mineCapReached: "Stopped at the pair cap — history remains in the period"
       },
       kb: {
         title: "Knowledge base",
@@ -2978,8 +2982,12 @@ export const translations = {
         mineButton: "Minerar histórico de conversas",
         mineStop: "Parar",
         mineRunning: "Minerando…",
-        mineProgress: "{processed} pares verificados · {queued} enfileirados · {duplicate} duplicatas puladas",
-        mineDone: "Concluído — chegou ao fim do histórico"
+        mineDaysLabel: "Últimos (dias)",
+        mineCapLabel: "Teto de pares",
+        errInvalidMineParams: "Período deve ser de 1–3650 dias e o teto de 1–5000 pares.",
+        mineProgress: "{processed}/{cap} pares verificados · {queued} enfileirados · {duplicate} duplicatas puladas",
+        mineDone: "Concluído — chegou ao fim do período selecionado",
+        mineCapReached: "Parou no teto de pares — ainda há histórico no período"
       },
       kb: {
         title: "Base de conhecimento",

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { anonymizeText } from './anonymize'
 import { getProvider } from './providers'
 import { loadAgent, loadProviderKeyDecrypted } from './queries'
 import type { AiChatMessage } from './types'
@@ -27,7 +28,12 @@ import type { AiChatMessage } from './types'
 export interface ExtractInput {
   customerQuestion: string
   humanReply: string
-  contactId?: string | null
+  /**
+   * Known person names (e.g. the contact's) to mask out of the run
+   * log and the extracted candidate. The contact id itself is never
+   * persisted with learning material (KB pilot rule).
+   */
+  names?: string[]
 }
 
 export interface ExtractResult {
@@ -134,7 +140,16 @@ export async function extractKnowledgeCandidate(
   const latency_ms = Date.now() - startedAt
 
   const text = chat?.text ?? ''
-  const candidate = runError ? null : parseExtraction(text)
+  const names = input.names ?? []
+  const parsed = runError ? null : parseExtraction(text)
+  // The extractor output is masked too: the LLM can echo PII from the
+  // pair into the proposed title/content even when told to ignore it.
+  const candidate = parsed
+    ? {
+        title: anonymizeText(parsed.title, names),
+        content: anonymizeText(parsed.content, names),
+      }
+    : null
 
   const {
     data: { user },
@@ -150,11 +165,17 @@ export async function extractKnowledgeCandidate(
     .insert({
       user_id: user.id,
       agent_id: agent.id,
-      contact_id: input.contactId ?? null,
+      // Never link a learning run to the customer, and never store
+      // the raw pair: the log keeps a masked excerpt for audit/cost
+      // accounting only (tokens/latency below).
+      contact_id: null,
       provider: agent.provider,
       model: chat?.model ?? agent.model,
-      input: `[learning-extract]\nQ: ${question}\nA: ${answer}`,
-      output: runError ? null : text,
+      input: anonymizeText(
+        `[learning-extract]\nQ: ${question}\nA: ${answer}`,
+        names,
+      ),
+      output: runError ? null : anonymizeText(text, names),
       tokens_in: chat?.usage.tokens_in ?? null,
       tokens_out: chat?.usage.tokens_out ?? null,
       latency_ms,

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { anonymizeNullable, anonymizeText } from './anonymize'
 
 /**
  * CRUD over ai_learning_queue — server + browser safe (no encryption).
@@ -55,12 +56,24 @@ export async function countPendingLearning(
 
 export interface CreateLearningInput {
   agent_id: string | null
-  contact_id?: string | null
   source_excerpt?: string | null
   suggested_title: string
   suggested_content: string
+  /**
+   * Known person names (e.g. the contact's) to mask out of the
+   * excerpt/title/content. Used only for masking — never persisted.
+   */
+  names?: string[]
 }
 
+/**
+ * Enqueue a candidate. Anonymization is enforced here, centrally, as
+ * defense in depth: excerpt, title and content are masked and
+ * contact_id is always stored null, whatever the caller passes, so
+ * no queue row can be linked back to a customer or carry raw PII
+ * (KB pilot rule, 2026-12-22). The column stays nullable (018), so
+ * no migration is needed.
+ */
 export async function createLearningCandidate(
   db: SupabaseClient,
   input: CreateLearningInput,
@@ -70,8 +83,9 @@ export async function createLearningCandidate(
   } = await db.auth.getUser()
   if (!user) throw new Error('Not authenticated')
 
-  const title = input.suggested_title.trim()
-  const content = input.suggested_content.trim()
+  const names = input.names ?? []
+  const title = anonymizeText(input.suggested_title.trim(), names)
+  const content = anonymizeText(input.suggested_content.trim(), names)
   if (!title || !content) throw new Error('title and content are required')
 
   const { data, error } = await db
@@ -79,8 +93,8 @@ export async function createLearningCandidate(
     .insert({
       user_id: user.id,
       agent_id: input.agent_id,
-      contact_id: input.contact_id ?? null,
-      source_excerpt: input.source_excerpt ?? null,
+      contact_id: null,
+      source_excerpt: anonymizeNullable(input.source_excerpt, names),
       suggested_title: title,
       suggested_content: content,
       status: 'pending',

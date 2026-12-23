@@ -10,6 +10,10 @@ import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit'
  *
  * Body: { customer_question, human_reply, contact_id?, source_excerpt? }
  *
+ * contact_id is accepted only to look up the contact's name for
+ * masking; it is never persisted with the candidate or the run log,
+ * and the excerpt/title/content are stored anonymized (KB pilot).
+ *
  * Returns:
  *   200 { enqueued: true, candidate }   — a row was created
  *   200 { enqueued: false, reason }     — extractor said "no fact"
@@ -67,11 +71,24 @@ export async function POST(req: Request) {
     )
   }
 
+  // One indexed lookup for the contact's name so it can be masked
+  // out of everything persisted. Failure is non-fatal: structured
+  // PII (phone/CPF/…) is masked regardless.
+  let names: string[] = []
+  if (body.contact_id) {
+    const { data: contact } = await db
+      .from('contacts')
+      .select('name')
+      .eq('id', body.contact_id)
+      .maybeSingle()
+    if (contact?.name) names = [contact.name as string]
+  }
+
   try {
     const { candidate } = await extractKnowledgeCandidate(db, {
       customerQuestion: q,
       humanReply: a,
-      contactId: body.contact_id ?? null,
+      names,
     })
 
     if (!candidate) {
@@ -83,11 +100,11 @@ export async function POST(req: Request) {
 
     const row = await createLearningCandidate(db, {
       agent_id: agent.id,
-      contact_id: body.contact_id ?? null,
       source_excerpt:
         body.source_excerpt ?? `Q: ${q}\nA: ${a}`,
       suggested_title: candidate.title,
       suggested_content: candidate.content,
+      names,
     })
 
     return NextResponse.json(
