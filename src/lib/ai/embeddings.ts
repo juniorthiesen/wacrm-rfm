@@ -84,6 +84,7 @@ export async function generateEmbedding(
   const { embedding, model } = await client.embed({
     model: DEFAULT_EMBEDDING_MODEL,
     input: trimmed,
+    timeout_ms: 15_000,
   })
 
   if (embedding.length !== EMBEDDING_DIMENSIONS) {

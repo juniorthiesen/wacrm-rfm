@@ -1425,7 +1425,9 @@ export const translations = {
         mineDaysLabel: "Last (days)",
         mineCapLabel: "Pair cap",
         errInvalidMineParams: "Period must be 1–3650 days and the pair cap 1–5000.",
-        mineProgress: "{processed}/{cap} pairs checked · {queued} queued · {duplicate} duplicates skipped",
+        mineProgress: "{processed}/{cap} pairs checked · {queued} queued · {noFact} no reusable fact · {duplicate} duplicates skipped · {errors} errors",
+        mineSummary: "Mining summary:",
+        mineErrorPrefix: "Mining stopped with an error:",
         mineDone: "Done — reached the end of the selected period",
         mineCapReached: "Stopped at the pair cap — history remains in the period"
       },
@@ -2985,7 +2987,9 @@ export const translations = {
         mineDaysLabel: "Últimos (dias)",
         mineCapLabel: "Teto de pares",
         errInvalidMineParams: "Período deve ser de 1–3650 dias e o teto de 1–5000 pares.",
-        mineProgress: "{processed}/{cap} pares verificados · {queued} enfileirados · {duplicate} duplicatas puladas",
+        mineProgress: "{processed}/{cap} pares verificados · {queued} enfileirados · {noFact} sem fato reutilizável · {duplicate} duplicatas puladas · {errors} erros",
+        mineSummary: "Resumo da mineração:",
+        mineErrorPrefix: "Mineração parou com erro:",
         mineDone: "Concluído — chegou ao fim do período selecionado",
         mineCapReached: "Parou no teto de pares — ainda há histórico no período"
       },
